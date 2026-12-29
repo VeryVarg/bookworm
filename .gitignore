@@ -1,0 +1,29 @@
+# Secrets
+.env*
+!.env.example
+
+# Reference screenshots and loose images (private, not part of the app)
+Wavelength/
+the storygraph ss/
+/*.png
+/*.jpg
+/*.jpeg
+
+# Separate project and one-off scripts that share this folder
+url-shortener/
+sarvam_chat.py
+spikes/*.json
+
+# Local tools
+.claude/
+.impeccable/
+.venv/
+.DS_Store
+.vercel/
+
+# Installed or generated
+node_modules/
+.next/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
