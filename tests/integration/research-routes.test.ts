@@ -33,6 +33,8 @@ type World = {
   noPages: boolean;
   transcript: { role: string; content: string }[];
   calls: string[];
+  /** A genre's reviews wait for its gate. */
+  gates: Record<string, Promise<void>>;
 };
 let world: World;
 
@@ -77,10 +79,11 @@ const candidates = () => ({
   })),
 });
 
-function openai(body: { text: { format: { name: string } } }) {
+async function openai(body: { input: string; text: { format: { name: string } } }) {
   if (world.searchDown) return new Response("down", { status: 500 });
   const kind = body.text.format.name;
   world.calls.push(kind);
+  if (kind === "review") await world.gates[/"The (\w+) book"/.exec(body.input)?.[1] ?? ""];
   const value = kind === "review" ? review() : candidates();
   return Response.json({
     output: [
@@ -155,6 +158,32 @@ async function finishedCall(text = "something funny, no violence", reason = "clo
 }
 const next = async (runId: string, body: object = {}) =>
   (await NEXT(request(body), run(runId))).json();
+/** Holds back the reviews of these genres until the returned function is called. */
+function hold(...genres: string[]) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = () => resolve()));
+  for (const genre of genres) world.gates[genre] = gate;
+  return () => release();
+}
+const stored = async (runId: string) => {
+  const found = await (await collection("research_runs")).findOne({ _id: new ObjectId(runId) });
+  return (found?.genres as { status: string }[]).map((genre) => genre.status);
+};
+const claimed = (runId: string, statuses: string[]) =>
+  vi.waitFor(async () => expect(await stored(runId)).toEqual(statuses), { timeout: 10_000 });
+/** Leaves the first genre as a step that never finished would. */
+const cutOff = async (runId: string, tries: number, claimedAt?: Date) =>
+  (await collection("research_runs")).updateOne(
+    { _id: new ObjectId(runId) },
+    {
+      $set: {
+        "genres.0.status": "running",
+        "genres.0.tries": tries,
+        ...(claimedAt && { "genres.0.claimed_at": claimedAt }),
+      },
+    },
+  );
+const LONG_AGO = () => new Date(Date.now() - 301_000);
 type Status = { done: boolean; genres: { name: string; status: string; books: number }[] };
 async function searchToTheEnd(runId: string): Promise<Status> {
   let status = await next(runId);
@@ -176,7 +205,7 @@ describe.skipIf(!process.env.MONGODB_URI)("research routes", () => {
 
   beforeEach(async () => {
     userId = "reader-1";
-    world = { signals: [funny], contentTags: [], searchDown: false, extractorDown: false, noPages: false, transcript: [], calls: [] };
+    world = { signals: [funny], contentTags: [], searchDown: false, extractorDown: false, noPages: false, transcript: [], calls: [], gates: {} };
     for (const name of ["calls", "turns", "events", "research_runs", "books", "recommendations", "library"]) {
       await (await collection(name)).deleteMany({});
     }
@@ -379,4 +408,61 @@ describe.skipIf(!process.env.MONGODB_URI)("research routes", () => {
     );
     expect((await NEXT(request(), run(runId))).status).toBe(409);
   });
+
+  test("works on two genres at once, and holds the third back", async () => {
+    const { runId } = await finishedCall();
+    await next(runId);
+    const release = hold("fantasy", "romance", "history");
+
+    const steps = [next(runId), next(runId)];
+    await claimed(runId, ["running", "running", "waiting"]);
+    expect((await NEXT(request(), run(runId))).status).toBe(409);
+
+    release();
+    await Promise.all(steps);
+    const status: Status = (await next(runId)).data;
+    expect(status.genres.map((genre) => genre.status)).toEqual(["ready", "ready", "ready"]);
+  }, 60_000);
+
+  test("reports one genre ready while another is still being searched", async () => {
+    const { runId } = await finishedCall();
+    await next(runId);
+    const release = hold("fantasy");
+
+    const slow = next(runId);
+    await claimed(runId, ["running", "waiting", "waiting"]);
+    const quick: Status = (await next(runId)).data;
+
+    expect(quick.genres).toMatchObject([
+      { name: "fantasy", status: "running", books: 0 },
+      { name: "romance", status: "ready", books: 1 },
+      { name: "history", status: "waiting", books: 0 },
+    ]);
+    expect(quick.done).toBe(false);
+    release();
+    await slow;
+  }, 60_000);
+
+  test.each([
+    ["long ago", LONG_AGO],
+    ["at a time nobody noted", () => undefined],
+  ])("takes over a genre whose step started %s", async (_, startedAt) => {
+    const { runId } = await finishedCall();
+    await next(runId);
+    await cutOff(runId, 1, startedAt());
+
+    const status: Status = (await next(runId)).data;
+
+    expect(status.genres[0].status).toBe("ready");
+  }, 30_000);
+
+  test("gives up on a genre cut off three times, and goes on to the next", async () => {
+    const { runId } = await finishedCall();
+    await next(runId);
+    await cutOff(runId, 3, LONG_AGO());
+
+    const status: Status = (await next(runId)).data;
+
+    expect(status.genres.map((genre) => genre.status)).toEqual(["failed", "ready", "waiting"]);
+  }, 30_000);
 });

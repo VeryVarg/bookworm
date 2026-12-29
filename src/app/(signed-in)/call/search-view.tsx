@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/art";
 import Orb from "@/components/orb";
+import DeckView from "./deck-view";
 import { keepAwake } from "./keep-awake";
 import { runSearch, type GenreProgress, type SearchStatus } from "./search-loop";
 
@@ -10,18 +11,6 @@ function useSearch(runId: string) {
   const [status, setStatus] = useState<SearchStatus | null>(null);
   const [outcome, setOutcome] = useState<"searching" | "done" | "failed">("searching");
   const [attempt, setAttempt] = useState(0);
-
-  // A search picked up again already has its genres: show them before the next step ends.
-  useEffect(() => {
-    let left = false;
-    fetch(`/api/research/${runId}`)
-      .then((response) => response.json())
-      .then((reply) => {
-        if (!left && reply.data?.genres.length) setStatus((current) => current ?? reply.data);
-      })
-      .catch(() => {});
-    return () => void (left = true);
-  }, [runId]);
 
   useEffect(() => {
     let left = false;
@@ -56,12 +45,15 @@ const Heading = ({ lead, accent }: Readonly<{ lead: string; accent: string }>) =
   </h1>
 );
 
-function headline(outcome: string, genres: GenreProgress[]) {
+function headline(outcome: string, genres: GenreProgress[], hasBooks: boolean) {
   const isDone = outcome === "done";
   const broke = isDone && genres.some((genre) => genre.status === "failed");
   if (outcome === "failed" || broke) {
     const note = "Check your internet, then try again.";
     return { lead: "The search", accent: "stopped", note };
+  }
+  if (!isDone && hasBooks) {
+    return { lead: "Finding more", accent: "books", note: "A few more are on the way." };
   }
   if (!isDone) {
     const note = "Reading what readers say. This takes a few minutes.";
@@ -82,31 +74,21 @@ function Progress({ genres }: Readonly<{ genres: GenreProgress[] }>) {
   );
 }
 
-type Props = Readonly<{ runId: string; onBooks: () => void; onCallAgain: () => void }>;
+type ScreenProps = ReturnType<typeof useSearch> &
+  Readonly<{ found: number; onCallAgain: () => void }>;
 
-export default function SearchView({ runId, onBooks, onCallAgain }: Props) {
-  const { status, outcome, retry } = useSearch(runId);
+/** What shows while there is no card to show. */
+function Searching({ status, outcome, retry, found, onCallAgain }: ScreenProps) {
   const genres = status?.genres ?? [];
   const isSearching = outcome === "searching";
-  const isReady = outcome === "done" && genres.some((genre) => genre.books > 0);
-  const { lead, accent, note } = headline(outcome, genres);
+  const { lead, accent, note } = headline(outcome, genres, found > 0);
   const needsRetry =
     outcome === "failed" || (outcome === "done" && genres.some((genre) => genre.canRetry));
-
-  // Straight to the first card once there is one to show.
-  useEffect(() => {
-    if (isReady) onBooks();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady]);
-
-  if (isReady) return null;
 
   return (
     <>
       <Orb variant={isSearching ? "speaking" : ""} />
-      <h1>
-        {lead} <em>{accent}</em>
-      </h1>
+      <Heading lead={lead} accent={accent} />
       <p className="soft" aria-live="polite">
         {note}
       </p>
@@ -123,5 +105,30 @@ export default function SearchView({ runId, onBooks, onCallAgain }: Props) {
         </button>
       )}
     </>
+  );
+}
+
+type Props = Readonly<{ runId: string; onBooks: () => void; onCallAgain: () => void }>;
+
+/** A search on screen: its cards from the first one found, while it goes on behind them. */
+export default function SearchView({ runId, onBooks, onCallAgain }: Props) {
+  const search = useSearch(runId);
+  const found = search.status?.genres.reduce((sum, genre) => sum + genre.books, 0) ?? 0;
+
+  const hasBooks = found > 0;
+  useEffect(() => {
+    if (hasBooks) onBooks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasBooks]);
+
+  const searching = <Searching {...search} found={found} onCallAgain={onCallAgain} />;
+  if (!hasBooks) return searching;
+  return (
+    <DeckView
+      runId={runId}
+      found={found}
+      onCallAgain={onCallAgain}
+      whenOut={search.outcome === "done" ? undefined : searching}
+    />
   );
 }

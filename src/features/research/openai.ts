@@ -1,7 +1,7 @@
 /** One question to OpenAI, answered from a web search limited to Reddit. */
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
 const MODEL = "gpt-6-luna";
-/** Two tries in two batches must fit inside a step's 300 seconds. */
+/** Eight books, four at a time, each tried twice, must fit inside a step's 300 seconds. */
 const TIMEOUT_MS = 45_000;
 const ATTEMPTS = 2;
 const RETRY_WAIT_MS = 2_000;

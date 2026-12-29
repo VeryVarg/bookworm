@@ -12,7 +12,8 @@ export type Run = Readonly<{
   user_id: string;
   /** Null until the first step has planned the search. */
   brief: Brief | null;
-  genres: { name: string; status: GenreStatus; tries: number }[];
+  /** `claimed_at` is when the step now working on a genre began. */
+  genres: { name: string; status: GenreStatus; tries: number; claimed_at?: Date | null }[];
   agents: { name: AgentName; focus: string }[];
   candidates: Candidate[];
   lock_at: Date | null;
@@ -20,6 +21,8 @@ export type Run = Readonly<{
 }>;
 
 export const SEARCHES_PER_DAY = 3;
+/** How many genres of one search are worked on at the same time. */
+export const GENRES_AT_ONCE = 2;
 /** Every try at a genre is paid for. */
 export const MAX_TRIES = 3;
 const DAY_MS = 24 * 60 * 60_000;
@@ -89,24 +92,92 @@ export async function findOwnRun(db: Db, runId: string, userId: string) {
 export const latestRun = (db: Db, userId: string) =>
   runsOf(db).find({ user_id: userId }).sort({ created_at: -1 }).limit(1).next();
 
-/** False when another step of this search is still running. */
-export async function lockRun(db: Db, runId: ObjectId, now: Date) {
-  const stale = new Date(now.getTime() - LOCK_MS);
+/** A step that began before this has been cut off. */
+const cutOffBefore = (now: Date) => new Date(now.getTime() - LOCK_MS);
+
+/** Held while a search is planned. False when another request holds it, or it is planned. */
+export async function lockPlanning(db: Db, runId: ObjectId, now: Date) {
   const { modifiedCount } = await runsOf(db).updateOne(
-    { _id: runId, $or: [{ lock_at: null }, { lock_at: { $lt: stale } }] },
+    {
+      _id: runId,
+      brief: null,
+      $or: [{ lock_at: null }, { lock_at: { $lt: cutOffBefore(now) } }],
+    },
     { $set: { lock_at: now } },
   );
   return modifiedCount > 0;
 }
 
-export const unlockRun = (db: Db, runId: ObjectId) =>
+export const unlockPlanning = (db: Db, runId: ObjectId) =>
   runsOf(db).updateOne({ _id: runId }, { $set: { lock_at: null } });
 
+/** Whether a step is at work on any genre. */
+const workingSince = (stale: Date) => ({
+  status: "running" as const,
+  claimed_at: { $gt: stale },
+});
+
+/**
+ * Takes the next genre to work on: one still waiting, or one whose step was cut off.
+ * Null when there is none, or when enough are being worked on already.
+ */
+export async function claimGenre(db: Db, runId: ObjectId, now: Date): Promise<string | null> {
+  const stale = cutOffBefore(now);
+  const abandoned = { status: "running" as const, claimed_at: { $not: { $gt: stale } } };
+  // A genre cut off on its last try is given up, not run again.
+  await runsOf(db).updateOne(
+    { _id: runId },
+    { $set: { "genres.$[spent].status": "failed" } },
+    {
+      arrayFilters: [
+        {
+          "spent.status": "running",
+          "spent.claimed_at": abandoned.claimed_at,
+          "spent.tries": { $gte: MAX_TRIES },
+        },
+      ],
+    },
+  );
+  const atWork = {
+    $filter: {
+      input: "$genres",
+      cond: {
+        $and: [{ $eq: ["$$this.status", "running"] }, { $gt: ["$$this.claimed_at", stale] }],
+      },
+    },
+  };
+  // One write, so that two requests arriving together cannot take the same genre.
+  const before = await runsOf(db).findOneAndUpdate(
+    {
+      _id: runId,
+      $expr: { $lt: [{ $size: atWork }, GENRES_AT_ONCE] },
+      genres: { $elemMatch: { $or: [{ status: "waiting" }, abandoned] } },
+    },
+    {
+      $set: { "genres.$.status": "running", "genres.$.claimed_at": now },
+      // Starting a genre counts as a try, even if the step is then cut off.
+      $inc: { "genres.$.tries": 1 },
+    },
+    { returnDocument: "before" },
+  );
+  const free = before?.genres.find(
+    (genre) =>
+      genre.status === "waiting" ||
+      (genre.status === "running" && !(genre.claimed_at && genre.claimed_at > stale)),
+  );
+  return free?.name ?? null;
+}
+
+export async function isBeingSearched(db: Db, runId: ObjectId, now: Date) {
+  const filter = { _id: runId, genres: { $elemMatch: workingSince(cutOffBefore(now)) } };
+  return (await runsOf(db).countDocuments(filter, { limit: 1 })) > 0;
+}
+
+/** Records how a step on a genre ended, and frees it. */
 export const setGenre = (db: Db, runId: ObjectId, name: string, status: GenreStatus) =>
   runsOf(db).updateOne(
     { _id: runId, "genres.name": name },
-    // Starting a genre counts as a try, even if the step is then cut off.
-    { $set: { "genres.$.status": status }, $inc: { "genres.$.tries": status === "running" ? 1 : 0 } },
+    { $set: { "genres.$.status": status, "genres.$.claimed_at": null } },
   );
 
 export type RunStatus = {

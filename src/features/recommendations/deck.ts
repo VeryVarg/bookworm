@@ -43,12 +43,31 @@ export function nextCard<T extends DeckCard>(
   return ordered.find((card) => !isSeen(card) && isWanted(card)) ?? null;
 }
 
+/** The card to show. One already on screen stays there, though better ones have arrived. */
+export function topCard<T extends DeckCard & { workId: string }>(
+  cards: readonly T[],
+  genres: readonly string[],
+  onScreen: string | null,
+): T | null {
+  const held = cards.find((card) => card.workId === onScreen && !isSeen(card));
+  return held ?? nextCard(cards, genres);
+}
+
+/** The books fetched again. A card already held keeps its mark, its place and its reason. */
+export function keepShown<T extends { workId: string }>(
+  fetched: readonly T[],
+  shown: readonly T[],
+): T[] {
+  const held = new Map(shown.map((card) => [card.workId, card]));
+  return fetched.map((card) => held.get(card.workId) ?? card);
+}
+
 /** What shows behind the top card: the card that follows if this one is passed. */
 export function upcomingCard<T extends DeckCard>(
   cards: readonly T[],
   genres: readonly string[],
+  top: T | null = nextCard(cards, genres),
 ): T | null {
-  const top = nextCard(cards, genres);
   if (!top) return null;
   const passed = cards.map((card) => (card === top ? { ...card, notForMe: true } : card));
   return nextCard(passed, genres);

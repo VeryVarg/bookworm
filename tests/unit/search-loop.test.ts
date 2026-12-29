@@ -5,6 +5,7 @@ import { missingLines } from "@/features/research/transcript";
 const genre = (status: string) => ({ name: "fantasy", status, books: 0 });
 const reply = (status: string, done: boolean) =>
   Response.json({ ok: true, data: { genres: [genre(status)], done } });
+const unplanned = () => Response.json({ ok: true, data: { genres: [], done: false } });
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -12,8 +13,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function search(replies: (Response | Error)[], retry = false, stopped = () => false) {
-  const fetchMock = vi.fn<typeof fetch>(async () => {
+/** `replies` answer the requests for steps; `known` answers the first look at the search. */
+async function search(
+  replies: (Response | Error)[],
+  retry = false,
+  stopped = () => false,
+  known = unplanned(),
+) {
+  const fetchMock = vi.fn<typeof fetch>(async (_, init) => {
+    if (init?.method !== "POST") return known.clone();
     const next = replies.shift();
     if (!next || next instanceof Error) throw next ?? new Error("no more replies");
     return next;
@@ -22,15 +30,158 @@ async function search(replies: (Response | Error)[], retry = false, stopped = ()
   const seen: string[] = [];
   const outcome = runSearch("run1", retry, (status) => seen.push(status.genres[0].status), stopped);
   await vi.runAllTimersAsync();
-  const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
+  const bodies = fetchMock.mock.calls
+    .filter((call) => call[1]?.method === "POST")
+    .map((call) => JSON.parse(String(call[1]?.body)));
   return { outcome: await outcome, seen, bodies };
 }
 
+/** A server whose steps end only when the test says so. */
+function heldServer(known = unplanned()) {
+  const waiting: ((response: Response) => void)[] = [];
+  const fetchMock = vi.fn<typeof fetch>((_, init) =>
+    init?.method === "POST"
+      ? new Promise<Response>((resolve) => waiting.push(resolve))
+      : Promise.resolve(known.clone()),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const posts = () => fetchMock.mock.calls.filter((call) => call[1]?.method === "POST").length;
+  const answer = async (which: number, response: Response) => {
+    waiting.splice(which, 1)[0](response);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { waiting, posts, answer };
+}
+
+const genres = (...statuses: string[]) =>
+  Response.json({
+    ok: true,
+    data: {
+      genres: statuses.map((status, i) => ({
+        name: `g${i}`,
+        status,
+        books: 0,
+        canRetry: status === "failed",
+      })),
+      done: statuses.every((status) => status !== "waiting" && status !== "running"),
+    },
+  });
+
+const follow = (server: ReturnType<typeof heldServer>) => {
+  const outcome = runSearch("run1", false, () => {}, () => false);
+  return { outcome, server };
+};
+
+describe("runSearch, two genres at once", () => {
+  test("plans with one request, then keeps two going", async () => {
+    const { outcome, server } = follow(heldServer());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.posts()).toBe(1);
+
+    await server.answer(0, genres("waiting", "waiting", "waiting"));
+    expect(server.posts()).toBe(3);
+
+    await server.answer(0, genres("ready", "running", "waiting"));
+    expect(server.posts()).toBe(4);
+    await server.answer(0, genres("ready", "ready", "running"));
+    expect(server.posts()).toBe(4);
+    await server.answer(0, genres("ready", "ready", "ready"));
+
+    expect(await outcome).toBe("done");
+  });
+
+  test("starts two at once for a search that is already planned", async () => {
+    const known = genres("ready", "waiting", "waiting");
+    const { server } = follow(heldServer(known));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(server.posts()).toBe(2);
+  });
+
+  test("carries on with one request when the other breaks", async () => {
+    const { outcome, server } = follow(heldServer(genres("waiting", "waiting", "waiting")));
+    await vi.advanceTimersByTimeAsync(0);
+
+    await server.answer(0, Response.json({ ok: false, error: "x" }, { status: 500 }));
+    await server.answer(0, genres("running", "ready", "waiting"));
+    await server.answer(0, genres("ready", "ready", "ready"));
+
+    expect(await outcome).toBe("done");
+  });
+
+  test("looks at the search when refused, so that finished books are not hidden", async () => {
+    let finished = "waiting";
+    const fetchMock = vi.fn<typeof fetch>(async (_, init) => {
+      if (init?.method !== "POST") return genres(finished, "running", "running");
+      if (finished === "ready") return new Promise<Response>(() => {});
+      finished = "ready";
+      return Response.json({ ok: false, error: "Still searching" }, { status: 409 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const seen: string[] = [];
+
+    void runSearch("run1", false, (status) => seen.push(status.genres[0].status), () => false);
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(seen.at(-1)).toBe("ready");
+  });
+
+  test("ignores an answer that is older than the one it has", async () => {
+    const server = heldServer(genres("waiting", "waiting", "waiting"));
+    const seen: string[] = [];
+    void runSearch("run1", false, (status) => seen.push(status.genres[1].status), () => false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    await server.answer(1, genres("ready", "ready", "waiting"));
+    await server.answer(0, genres("ready", "running", "waiting"));
+
+    expect(seen.at(-1)).toBe("ready");
+  });
+
+  test("retries what failed when a refusal is what shows the search has ended", async () => {
+    const busy = () => Response.json({ ok: false, error: "Still searching" }, { status: 409 });
+    let looks = 0;
+    const waiting: ((response: Response) => void)[] = [];
+    const fetchMock = vi.fn<typeof fetch>((_, init) => {
+      if (init?.method === "POST") return new Promise<Response>((resolve) => waiting.push(resolve));
+      looks += 1;
+      return Promise.resolve(
+        looks === 1 ? genres("waiting", "waiting", "waiting") : genres("ready", "ready", "failed"),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const posts = () => fetchMock.mock.calls.filter((call) => call[1]?.method === "POST").length;
+
+    void runSearch("run1", false, () => {}, () => false);
+    await vi.advanceTimersByTimeAsync(0);
+    waiting[0](busy());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posts()).toBeGreaterThan(2);
+  });
+
+  test("asks both requests to retry what failed", async () => {
+    const known = genres("failed", "failed", "ready");
+    const server = heldServer(known);
+    const outcome = runSearch("run1", true, () => {}, () => false);
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = vi.mocked(fetch).mock.calls.filter((call) => call[1]?.method === "POST");
+
+    expect(calls.map((call) => JSON.parse(String(call[1]?.body)))).toEqual([
+      { retry: true },
+      { retry: true },
+    ]);
+    await server.answer(0, genres("ready", "running", "ready"));
+    await server.answer(0, genres("ready", "ready", "ready"));
+    expect(await outcome).toBe("done");
+  });
+});
+
 describe("runSearch", () => {
   test("asks for one step after another until nothing is left", async () => {
-    const result = await search([reply("waiting", false), reply("ready", true)]);
+    const result = await search([reply("running", false), reply("ready", true)]);
 
-    expect(result).toMatchObject({ outcome: "done", seen: ["waiting", "ready"] });
+    expect(result).toMatchObject({ outcome: "done", seen: ["running", "ready"] });
   });
 
   test("waits while another step is still running", async () => {
@@ -42,7 +193,8 @@ describe("runSearch", () => {
   });
 
   test("asks for failed genres again only on the first step", async () => {
-    const result = await search([reply("waiting", false), reply("ready", true)], true);
+    const running = reply("running", false);
+    const result = await search([running, reply("ready", true)], true);
 
     expect(result.bodies).toEqual([{ retry: true }, { retry: false }]);
   });
@@ -92,13 +244,15 @@ function fakePage() {
 
 /** The first request breaks after `meanwhile` has happened; the next one finishes the search. */
 function breakOnce(meanwhile: () => void) {
-  const fetchMock = vi.fn<typeof fetch>(async () => {
-    if (fetchMock.mock.calls.length > 1) return reply("ready", true);
+  const steps = vi.fn(async () => {
+    if (steps.mock.calls.length > 1) return reply("ready", true);
     meanwhile();
     throw new Error("connection lost");
   });
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+  vi.stubGlobal("fetch", async (_: unknown, init?: RequestInit) =>
+    init?.method === "POST" ? steps() : unplanned(),
+  );
+  return steps;
 }
 
 const run = (page: ReturnType<typeof fakePage>) =>

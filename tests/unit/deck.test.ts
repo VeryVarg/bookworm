@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { nextCard, swipeDirection, swipeLean, type DeckCard, upcomingCard } from "@/features/recommendations/deck";
+import {
+  nextCard,
+  swipeDirection,
+  swipeLean,
+  topCard,
+  type DeckCard,
+  upcomingCard,
+  keepShown,
+} from "@/features/recommendations/deck";
 
 type Card = DeckCard & { id: string };
 
@@ -109,5 +117,49 @@ describe("swipeLean", () => {
     [0, 0, "down", 0],
   ] as const)("a drag of %i, %i leans %s by %f", (dx, dy, toward, strength) => {
     expect(swipeLean(dx, dy)).toEqual({ toward, strength });
+  });
+});
+
+describe("while books are still arriving", () => {
+  const genres = ["romance", "scifi"];
+  const make = (genre: string, rank: number, saved = false) => ({
+    workId: `${genre}${rank}`,
+    genre,
+    rank,
+    saved,
+    notForMe: false,
+    status: "none" as const,
+  });
+  /** Scifi was ready first; romance, which comes before it, has just arrived. */
+  const cards = [make("romance", 1), make("scifi", 1), make("scifi", 2)];
+
+  test("keeps the card on screen, though an earlier genre has arrived", () => {
+    expect(topCard(cards, genres, "scifi1")?.workId).toBe("scifi1");
+  });
+
+  test("shows the arrived genre's best book once that card is dealt with", () => {
+    const dealt = [cards[0], make("scifi", 1, true), cards[2]];
+
+    expect(topCard(dealt, genres, "scifi1")?.workId).toBe("romance1");
+    expect(topCard(cards, genres, null)?.workId).toBe("romance1");
+    expect(topCard(cards, genres, "gone")?.workId).toBe("romance1");
+  });
+
+  test("puts behind the held card the one that follows it", () => {
+    expect(upcomingCard(cards, genres, cards[1])?.workId).toBe("romance1");
+  });
+
+  test("keeps what the reader did when the books are fetched again", () => {
+    const shown = [make("scifi", 1, true)];
+    const loaded = [make("romance", 1), make("scifi", 1)];
+
+    expect(keepShown(loaded, shown)).toEqual([make("romance", 1), make("scifi", 1, true)]);
+  });
+
+  test("leaves a card where it was when a later genre proposes the same book", () => {
+    const shown = [make("scifi", 2, true)];
+    const moved = { ...make("romance", 1), workId: "scifi2" };
+
+    expect(keepShown([moved], shown)).toEqual(shown);
   });
 });

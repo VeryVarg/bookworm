@@ -179,14 +179,16 @@ S1 Welcome -> S2 Call -> S3 Searching -> S5 Cards -> S6 Details
 |---|---|---|---|
 | S1 Welcome | Three steps, one per screen: opening line, email, then policy text with one checkbox for age (18 or older) and consent | Find my book, Continue, Back | Continue disabled until the email is valid, then until the box is ticked |
 | S2 Call | Bookworm, state (connecting, listening, speaking), time left | Call, Mute, End | Mic blocked: say how to allow it. All lines busy: "Bookworm is busy, try again in a minute" |
-| S3 Searching | One progress bar, no genre names | Wait | A failed genre is tried once more by itself. Nothing found: "I couldn't find a strong match" and "Call again" |
-| S5 Cards | One tall card at a time, the next one behind it: whole cover on a blurred copy of itself; title, author and "why this fits you" line over the bottom | Swipes (the card shows Details, Not for me or Already read as it is dragged), and round buttons for Not for me, Details, Save | After the last card: "That's all for now" and "Call again" |
+| S3 Searching | One progress bar, no genre names | Wait; goes to S5 as soon as one genre has a book | A failed genre is tried once more by itself. Nothing found: "I couldn't find a strong match" and "Call again" |
+| S5 Cards | One tall card at a time, the next one behind it: whole cover on a blurred copy of itself; title, author and "why this fits you" line over the bottom | Swipes (the card shows Details, Not for me or Already read as it is dragged), and round buttons for Not for me, Details, Save | Search still going after the last ready card: "Finding more books". After the last card: "That's all for now" and "Call again" |
 | S6 Details | Cover, title, author, pages, why line, up to 3 pros, up to 3 cons, "we try to filter what you avoid, but cannot guarantee it" | Save, Already read, Back | No opinions: "No reader opinions found" |
 | S7 My books | Saved, Started, Finished, Dropped lists | Change status, write a private note | "Nothing here yet" |
 
 **Design language (decided 2026-12-29):** follow the Wavelength screenshots in `Wavelength/` for every UI and UX choice: cream background, large serif headings with one italic word, one question per screen, a tall black button at the bottom, pill tabs at the top, and a glowing assistant (ours is amber with reading glasses). Do not use Wavelength's artwork or mascot.
 
 **Card shape (decided 2026-12-30):** follows Tinder's swipe card (Bumble announced it is dropping swipes), in Bookworm's own colours and type. Right swipe still opens details, which differs from Tinder, where it means like.
+
+**Cards while the search goes on (decided 2026-12-30):** the first card shows as soon as one genre is ready. A card on screen is never swapped when another genre arrives; that genre's best book comes next. A reader who gets ahead of the search carries on with the genres that are ready.
 
 **Gestures on S5:** right = open details. Left = not for me. Down = already read (saved as finished). Heart button = save, and it is the only thing that counts as loving a book. The first time on a phone, a short animation shows all four.
 
@@ -389,7 +391,7 @@ An "agent" here is one LLM conversation with its own prompt and, for three of th
 ```
 Step 1: add lines missing from Sarvam's transcript and extract any not yet done
         -> brief -> plan -> Want, Liked, Dropped side by side -> save candidates
-Steps 2-4, one per genre:
+Steps 2-4, one per genre, two at a time:
    Open Library check (drop books it does not know, and non-English editions)
    -> merge duplicates, keep at most 8 (books proposed by more agents first)
    -> reuse saved research, or search each book once on Exa
@@ -402,7 +404,7 @@ Steps 2-4, one per genre:
 
 - Saved research is reused for any user. Refresh it after 90 days.
 - Books the user already marked (saved, not for me, read, started, finished, dropped) are never shown again.
-- A step takes a lock in `research_runs` so a double tap cannot run it twice. A lock older than 300 seconds is free again.
+- Planning takes a lock in `research_runs`. After it, each request claims one genre, so no genre runs twice; at most two run at once. A lock or claim older than 300 seconds is free again.
 
 **Open Library** (field names checked with a live request on 2026-12-29)
 - Search: `GET https://openlibrary.org/search.json?q=<title author>&limit=3&fields=key,title,author_name,cover_i,number_of_pages_median,first_publish_year,language`
@@ -431,6 +433,8 @@ Steps 2-4, one per genre:
 - Of an "avoid" that fits no list, at most 5 words are sent on. OpenAI is asked not to store requests
 - Open Library is sent `User-Agent: Bookworm`, with no email address
 - Measured once on 2026-12-29: about 75 seconds and an estimated $0.25 of OpenAI for three genres
+- Since 2026-12-30 (two genres at once, and each book review starting as one ends): one real search showed its first card at 30 seconds and finished three genres at 41
+- Per genre, 4 reviews and 2 Open Library lookups run at a time. Open Library allows 1 request a second without a contact address; a refused lookup is asked once more
 - A book the user has saved, passed on or read is left out before reviews are paid for
 - Card order is worked out on the phone (`features/recommendations/deck.ts`)
 
@@ -651,7 +655,7 @@ All routes except the first need the session cookie. Every body is checked again
 | PATCH /api/calls/:id | sarvamInteractionId (added to the list) | ok | 403 not your call |
 | POST /api/calls/:id/turns | n, speaker, text | ok | 409 same n (ignore) |
 | POST /api/calls/:id/end | reason | runId (none for connection_lost, nothing answered, or the day's searches used), limited | 404 |
-| POST /api/research/:runId/next | retry (optional) | genre statuses, done | 409 step already running |
+| POST /api/research/:runId/next | retry (optional) | genre statuses, done | 409 being planned, or nothing free for this request |
 | GET /api/research/latest | none | runId of the user's latest search, or none | |
 | GET /api/research/:runId | none | genre statuses | 404 |
 | GET /api/recommendations | runId | genres, and cards with book details and what the user did with each | 401, 404 |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { BookStack } from "@/components/art";
 import { upcomingCard } from "@/features/recommendations/deck";
 import BookCard from "./book-card";
@@ -9,7 +9,26 @@ import type { CardChange } from "./deck-api";
 import { useDeck } from "./use-deck";
 import "./deck.css";
 
-type Props = Readonly<{ runId: string; onCallAgain: () => void }>;
+type Props = Readonly<{
+  runId: string;
+  onCallAgain: () => void;
+  /** While a search is still going: how many books it has, and what to show when they run out. */
+  found?: number;
+  whenOut?: ReactNode;
+}>;
+
+function LoadFailed({ onRetry }: Readonly<{ onRetry: () => void }>) {
+  return (
+    <>
+      <p className="alert" role="alert">
+        Your books didn’t load. Check your internet.
+      </p>
+      <button className="button" type="button" onClick={onRetry}>
+        Try again
+      </button>
+    </>
+  );
+}
 
 function End({ isEmpty, onCallAgain }: Readonly<{ isEmpty: boolean; onCallAgain: () => void }>) {
   return (
@@ -27,24 +46,18 @@ function End({ isEmpty, onCallAgain }: Readonly<{ isEmpty: boolean; onCallAgain:
 }
 
 /** The search's books, one card at a time. */
-export default function DeckView({ runId, onCallAgain }: Props) {
-  const { books, current, problem, mark, reload } = useDeck(runId);
+export default function DeckView({ runId, onCallAgain, found = 0, whenOut }: Props) {
+  const { books, current, isBehind, loadFailed, saveFailed, mark, reload } = useDeck(runId, found);
   const [openId, setOpenId] = useState<string | null>(null);
 
-  if (!books) {
-    if (problem !== "load") return <p className="soft">Getting your books…</p>;
-    return (
-      <>
-        <p className="alert" role="alert">
-          Your books didn’t load. Check your internet.
-        </p>
-        <button className="button" type="button" onClick={reload}>
-          Try again
-        </button>
-      </>
-    );
+  const loading = <p className="soft">Getting your books…</p>;
+  if (!books) return loadFailed ? <LoadFailed onRetry={reload} /> : loading;
+  if (!current) {
+    // The end is not announced while books that were found are still on their way.
+    if (loadFailed) return <LoadFailed onRetry={reload} />;
+    if (isBehind) return whenOut ?? loading;
+    return whenOut ?? <End isEmpty={books.cards.length === 0} onCallAgain={onCallAgain} />;
   }
-  if (!current) return <End isEmpty={books.cards.length === 0} onCallAgain={onCallAgain} />;
 
   const act = (change: CardChange) => () => {
     setOpenId(null);
@@ -61,14 +74,14 @@ export default function DeckView({ runId, onCallAgain }: Props) {
         <BookCard
           key={current.workId}
           card={current}
-          next={upcomingCard(books.cards, books.genres)}
+          next={upcomingCard(books.cards, books.genres, current)}
           onPass={act({ notForMe: true })}
           onOpen={() => setOpenId(current.workId)}
           onRead={onRead}
           onSave={onSave}
         />
       )}
-      {problem === "save" && (
+      {saveFailed && (
         <p className="alert" role="alert">
           That didn’t save. Check your internet and try again.
         </p>

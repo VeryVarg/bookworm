@@ -6,6 +6,8 @@ const FIELDS =
   "key,title,author_name,cover_i,number_of_pages_median,language," +
   "editions,editions.cover_i,editions.language";
 const TIMEOUT_MS = 15_000;
+/** Open Library allows few requests a second. */
+const SLOW_DOWN_MS = 1_000;
 
 export type Work = Readonly<{
   ol_work_id: string;
@@ -48,6 +50,19 @@ function match(doc: Doc, title: string, author: string): Work | null {
   };
 }
 
+/** Asks again, once, after being told to slow down. */
+async function search(query: URLSearchParams) {
+  const send = () =>
+    fetch(`${SEARCH_URL}?${query}`, {
+      headers: { "user-agent": "Bookworm" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  const first = await send();
+  if (first.status !== 429) return first;
+  await new Promise((resolve) => setTimeout(resolve, SLOW_DOWN_MS));
+  return send();
+}
+
 /** Null when Open Library does not know the book. Throws when it cannot be asked. */
 export async function findWork(title: string, author: string): Promise<Work | null> {
   const query = new URLSearchParams({
@@ -56,10 +71,7 @@ export async function findWork(title: string, author: string): Promise<Work | nu
     lang: "en",
     fields: FIELDS,
   });
-  const response = await fetch(`${SEARCH_URL}?${query}`, {
-    headers: { "user-agent": "Bookworm" },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const response = await search(query);
   if (!response.ok) throw new Error(`Open Library failed: ${response.status}`);
   const { docs = [] } = (await response.json()) as { docs?: Doc[] };
   for (const doc of docs) {

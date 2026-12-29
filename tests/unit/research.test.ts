@@ -1,3 +1,4 @@
+import { inPool, researchBooks } from "@/features/research/books";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { findCandidates, reviewBook } from "@/features/research/agents";
 import { buildAvoid, buildBrief, neverShow } from "@/features/research/brief";
@@ -354,5 +355,97 @@ describe("comparing titles", () => {
     expect(titleKey("A Little Life: A Novel")).toBe("little life");
     expect(titleKey("An Echo in the Bone")).toBe("echo in the bone");
     expect(titleKey("The")).toBe("the");
+  });
+});
+
+describe("inPool", () => {
+  /** Work that ends only when the test says so. */
+  function held() {
+    const started: number[] = [];
+    const finish = new Map<number, (ok?: boolean) => void>();
+    const work = (item: number) =>
+      new Promise<string>((resolve, reject) => {
+        started.push(item);
+        finish.set(item, (ok = true) => (ok ? resolve(`done ${item}`) : reject(new Error("no"))));
+      });
+    return { started, finish, work };
+  }
+  const tick = () => new Promise((resolve) => setTimeout(resolve));
+
+  test("starts the next as soon as one ends, not when the whole batch has", async () => {
+    const { started, finish, work } = held();
+    const results = inPool([1, 2, 3, 4], 2, work);
+    await tick();
+    expect(started).toEqual([1, 2]);
+
+    finish.get(2)?.();
+    await tick();
+    expect(started).toEqual([1, 2, 3]);
+
+    finish.get(3)?.();
+    await tick();
+    expect(started).toEqual([1, 2, 3, 4]);
+    finish.get(1)?.();
+    finish.get(4)?.();
+    await results;
+  });
+
+  test("answers in the order asked, and one failure does not stop the rest", async () => {
+    const { finish, work } = held();
+    const results = inPool([1, 2, 3], 2, work);
+    await tick();
+    finish.get(2)?.(false);
+    await tick();
+    finish.get(3)?.();
+    finish.get(1)?.();
+
+    expect(await results).toMatchObject([
+      { status: "fulfilled", value: "done 1" },
+      { status: "rejected" },
+      { status: "fulfilled", value: "done 3" },
+    ]);
+  });
+
+  test("does nothing for an empty list", async () => {
+    expect(await inPool([], 4, async (item) => item)).toEqual([]);
+  });
+});
+
+describe("two genres searched together", () => {
+  const candidate = { title: "Shared Book", author: "Ann Writer", genre: "fantasy", why_match: "", agent: "want" as const };
+  const doc = { key: "/works/OL-shared", title: "Shared Book", author_name: ["Ann Writer"], language: ["eng"] };
+  const noneSaved = {
+    databaseName: "none",
+    collection: () => ({ createIndex: async () => "", findOne: async () => null, replaceOne: async () => ({}) }),
+  } as unknown as Parameters<typeof researchBooks>[0];
+  const answer = { output: [{ type: "message", content: [{ type: "output_text", text: "{}" }] }] };
+
+  test("pay for one review of a book they both propose", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    let reviews = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (String(input).includes("openlibrary")) return Response.json({ docs: [doc] });
+      reviews += 1;
+      return Response.json(answer);
+    });
+
+    const [first, second] = await Promise.all(
+      ["fantasy", "history"].map((genre) => researchBooks(noneSaved, [candidate], genre, new Set())),
+    );
+
+    expect(reviews).toBe(1);
+    expect(second).toEqual(first);
+  });
+
+  test("asks Open Library once more when it says to slow down", async () => {
+    vi.useFakeTimers();
+    const answers = [new Response("slow down", { status: 429 }), Response.json({ docs: [doc] })];
+    vi.stubGlobal("fetch", async () => answers.shift());
+
+    const found = findWork("Shared Book", "Ann Writer");
+    const settled = expect(found).resolves.toMatchObject({ ol_work_id: "OL-shared" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settled;
+    vi.useRealTimers();
   });
 });

@@ -8,17 +8,30 @@ import { findWork, type Work } from "./open-library";
 export type Book = Work & Review & Readonly<{ researched_at: Date }>;
 
 const FRESH_MS = 90 * 24 * 60 * 60_000;
-/** Keeps within the outside services' limits. */
-const LOOKUPS_AT_ONCE = 3;
+/** Keeps within the outside services' limits. Two genres run at once, so double these. */
+const LOOKUPS_AT_ONCE = 2;
 const REVIEWS_AT_ONCE = 4;
 
 const booksOf = (db: Db) => db.collection<Book>("books");
 
-async function inGroups<T, R>(items: readonly T[], size: number, work: (item: T) => Promise<R>) {
-  const results: PromiseSettledResult<R>[] = [];
-  for (let at = 0; at < items.length; at += size) {
-    results.push(...(await Promise.allSettled(items.slice(at, at + size).map(work))));
-  }
+/**
+ * At most `size` at a time, the next one starting as soon as one ends.
+ * The results are in the order of the items, whichever ended first.
+ */
+export async function inPool<T, R>(
+  items: readonly T[],
+  size: number,
+  work: (item: T) => Promise<R>,
+) {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const at = next++;
+      [results[at]] = await Promise.allSettled([work(items[at])]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
   return results;
 }
 
@@ -27,10 +40,15 @@ function succeeded<R>(results: PromiseSettledResult<R>[]): R[] {
   const done = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
   const failed = results.find((result) => result.status === "rejected");
   if (done.length === 0 && failed) throw failed.reason;
+  // Those books are left out; the log is the only trace, such as of a service saying "slow down".
+  if (failed) {
+    const reason = failed.reason instanceof Error ? failed.reason.message.slice(0, 80) : "unknown";
+    console.error(`${results.length - done.length} of ${results.length} books left out: ${reason}`);
+  }
   return done;
 }
 
-async function researched(db: Db, work: Work, genre: string, now: Date): Promise<Book> {
+async function savedOrReviewed(db: Db, work: Work, genre: string, now: Date): Promise<Book> {
   const freshSince = new Date(now.getTime() - FRESH_MS);
   // Research with no page behind it is shown, but looked up again next time.
   const saved = await booksOf(db).findOne(
@@ -48,6 +66,18 @@ async function researched(db: Db, work: Work, genre: string, now: Date): Promise
   return book;
 }
 
+/** Books being looked up or reviewed now, so that genres searched together pay once. */
+const underway = new Map<string, Promise<Book>>();
+
+function researched(db: Db, work: Work, genre: string, now: Date): Promise<Book> {
+  const key = `${db.databaseName}.${work.ol_work_id}`;
+  const pending =
+    underway.get(key) ??
+    savedOrReviewed(db, work, genre, now).finally(() => underway.delete(key));
+  underway.set(key, pending);
+  return pending;
+}
+
 /** Real books for one genre, at most eight, each with what readers said. Skips marked ones. */
 export async function researchBooks(
   db: Db,
@@ -57,7 +87,7 @@ export async function researchBooks(
 ): Promise<Book[]> {
   await ensureIndex(db, "books", { ol_work_id: 1 }, { unique: true });
   const confirmed = succeeded(
-    await inGroups(candidates, LOOKUPS_AT_ONCE, async (candidate) => {
+    await inPool(candidates, LOOKUPS_AT_ONCE, async (candidate) => {
       const work = await findWork(candidate.title, candidate.author);
       return work ? { ...work, agent: candidate.agent } : null;
     }),
@@ -68,7 +98,7 @@ export async function researchBooks(
 
   const now = new Date();
   return succeeded(
-    await inGroups(mergeCandidates(confirmed), REVIEWS_AT_ONCE, ({ agent: _, ...work }) =>
+    await inPool(mergeCandidates(confirmed), REVIEWS_AT_ONCE, ({ agent: _, ...work }) =>
       researched(db, work, genre, now),
     ),
   );

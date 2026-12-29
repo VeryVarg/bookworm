@@ -16,6 +16,7 @@ const TIMEOUT_MS = 20_000;
 let saving: Promise<unknown> = Promise.resolve();
 
 export async function fetchCards(runId: string): Promise<Books | null> {
+  await saving;
   try {
     const response = await fetch(`/api/recommendations?runId=${encodeURIComponent(runId)}`, {
       signal: AbortSignal.timeout(TIMEOUT_MS),

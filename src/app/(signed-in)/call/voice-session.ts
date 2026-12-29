@@ -1,5 +1,4 @@
 import {
-  BrowserAudioInterface,
   ConversationAgent,
   InteractionType,
   RateLimitError,
@@ -20,6 +19,7 @@ import {
   type NewCall,
   type Search,
 } from "./call-api";
+import { closeMicrophone, Microphone } from "./microphone";
 
 const SAMPLE_RATE = 16000;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -48,30 +48,15 @@ type Progress = {
 
 const secondsSince = (start: number) => (start ? Math.floor((Date.now() - start) / 1000) : 0);
 
-/**
- * The library can be told to stop while the mic is still opening, and then leaves it on.
- * This switches it off again once it has opened.
- */
-class Microphone extends BrowserAudioInterface {
-  private released = false;
-
-  async start(...args: Parameters<BrowserAudioInterface["start"]>) {
-    try {
-      await super.start(...args);
-    } finally {
-      if (this.released) await super.stop();
-    }
-  }
-
-  async stop() {
-    this.released = true;
-    await super.stop();
-  }
-}
-
 type AgentConfig = ConstructorParameters<typeof ConversationAgent>[0]["config"];
 
-function createAgent(ids: CallIds, call: ReadyCall, progress: Progress, listener: Listener) {
+function createAgent(
+  ids: CallIds,
+  call: ReadyCall,
+  mic: MediaStream,
+  progress: Progress,
+  listener: Listener,
+) {
   const sender = createLineSender(call.nextN, postLine(call.callId));
   const greeting = resumeGreeting(call.startQuestion);
   let hasReference = false;
@@ -95,7 +80,7 @@ function createAgent(ids: CallIds, call: ReadyCall, progress: Progress, listener
       initial_language_name: "English" as AgentConfig["initial_language_name"],
       ...(greeting ? { initial_bot_message: greeting } : {}),
     },
-    audioInterface: new Microphone(),
+    audioInterface: new Microphone(mic),
     audioCallback: async (message) => {
       if (isSpeech(message.audio_base64)) listener.speech();
     },
@@ -153,7 +138,12 @@ async function talk(
   return true;
 }
 
-async function run(ids: CallIds, progress: Progress, listener: Listener): Promise<Outcome> {
+async function run(
+  ids: CallIds,
+  mic: MediaStream,
+  progress: Progress,
+  listener: Listener,
+): Promise<Outcome> {
   const call = await createCall();
   if (call.kind === "answered") {
     listener.found({ runId: call.runId, limited: call.limited });
@@ -162,7 +152,7 @@ async function run(ids: CallIds, progress: Progress, listener: Listener): Promis
   if (call.kind !== "ready") return call.kind;
   progress.answered = call.startQuestion > 1;
 
-  const session = createAgent(ids, call, progress, listener);
+  const session = createAgent(ids, call, mic, progress, listener);
   const { agent, sender, greeting } = session;
   progress.agent = agent;
   let connected = false;
@@ -188,7 +178,8 @@ async function run(ids: CallIds, progress: Progress, listener: Listener): Promis
   return connected ? "dropped" : "failed";
 }
 
-export function startVoiceCall(ids: CallIds, listener: Listener) {
+/** Takes over the open mic, and switches it off however the call turns out. */
+export function startVoiceCall(ids: CallIds, mic: MediaStream, listener: Listener) {
   const progress: Progress = {
     agent: null,
     userEnded: false,
@@ -198,9 +189,10 @@ export function startVoiceCall(ids: CallIds, listener: Listener) {
     busy: false,
   };
   return {
-    outcome: run(ids, progress, listener),
+    outcome: run(ids, mic, progress, listener).finally(() => closeMicrophone(mic)),
     end() {
       progress.userEnded = true;
+      closeMicrophone(mic);
       void progress.agent?.stop();
     },
     setMuted(muted: boolean) {

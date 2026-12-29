@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Search } from "./call-api";
+import { closeMicrophone, openMicrophone } from "./microphone";
 import { startVoiceCall, type CallIds, type Outcome } from "./voice-session";
 
 /** How long after its last sound Bookworm still counts as speaking. */
@@ -7,17 +8,6 @@ const SPEAKING_HOLD_MS = 1200;
 const TICK_MS = 250;
 
 export type Phase = Outcome | "live" | "mic_blocked";
-
-async function microphoneAllowed(): Promise<boolean> {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => track.stop());
-    return true;
-  } catch (error) {
-    if ((error as Error).name === "NotAllowedError") return false;
-    throw error;
-  }
-}
 
 /** Seconds connected, and whether Bookworm is talking, refreshed while a call is live. */
 function useCallClock(isLive: boolean) {
@@ -68,11 +58,12 @@ export function useCall(ids: CallIds) {
     setIsMuted(false);
     setSearch(null);
     try {
-      const allowed = await microphoneAllowed();
-      if (isGone.current) return;
-      if (!allowed) return setPhase("mic_blocked");
+      const mic = await openMicrophone();
+      // The user may have left while the browser was asking about the mic.
+      if (isGone.current) return mic ? closeMicrophone(mic) : undefined;
+      if (!mic) return setPhase("mic_blocked");
       setPhase("live");
-      call.current = startVoiceCall(ids, { ...clock, found: setSearch });
+      call.current = startVoiceCall(ids, mic, { ...clock, found: setSearch });
       setPhase(await call.current.outcome);
     } catch {
       setPhase("failed");

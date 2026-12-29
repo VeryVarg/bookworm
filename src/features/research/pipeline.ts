@@ -1,4 +1,4 @@
-/** The search, one step at a time: plan, then one genre per step (PRD section 6). */
+/** The search, in steps: first the plan, then one genre per step (PRD section 6). */
 import type { Db, ObjectId, WithId } from "mongodb";
 import { listTurns } from "@/features/call/turns";
 import { markedWorkIds } from "@/features/library/library";
@@ -10,7 +10,16 @@ import { researchBooks, type Book } from "./books";
 import { buildAvoid, buildBrief, neverShow, type Avoid, type Brief } from "./brief";
 import { removeAvoided, titleKey } from "./filter";
 import { planSearch, rankBooks, type BookPick, type Plan } from "./orchestrator";
-import { MAX_TRIES, runsOf, setGenre, type Run } from "./runs";
+import {
+  claimGenre,
+  isBeingSearched,
+  lockPlanning,
+  MAX_TRIES,
+  runsOf,
+  setGenre,
+  unlockPlanning,
+  type Run,
+} from "./runs";
 import { addMissingLines } from "./transcript";
 
 /** More than the call itself gets, so that Retry still has something to try. */
@@ -100,7 +109,6 @@ async function pickBooks(db: Db, run: Run, genre: string): Promise<BookPick[]> {
 
 async function genreStep(db: Db, run: WithId<Run>, genre: string) {
   const runId = String(run._id);
-  await setGenre(db, run._id, genre, "running");
   try {
     const picks = await pickBooks(db, run, genre);
     await ensureIndex(db, "recommendations", { run_id: 1, genre: 1, rank: 1 });
@@ -126,14 +134,25 @@ const retryFailed = (db: Db, runId: ObjectId) =>
     { arrayFilters: [{ "genre.status": "failed", "genre.tries": { $lt: MAX_TRIES } }] },
   );
 
-/** Does the next piece of work. The caller holds the lock. */
-export async function advanceRun(db: Db, run: WithId<Run>, retry: boolean): Promise<void> {
-  if (!run.brief) return planStep(db, run);
+/**
+ * Does the next piece of work. Planning is done by one request at a time; after it,
+ * requests that arrive together each take a genre. False when there is nothing for
+ * this one to do until another has finished.
+ */
+export async function advanceRun(db: Db, run: WithId<Run>, retry: boolean): Promise<boolean> {
+  if (!run.brief && (await lockPlanning(db, run._id, new Date()))) {
+    try {
+      await planStep(db, run);
+    } finally {
+      await unlockPlanning(db, run._id);
+    }
+    return true;
+  }
+  const planned = run.brief ? run : await runsOf(db).findOne({ _id: run._id });
+  if (!planned?.brief) return false;
   if (retry) await retryFailed(db, run._id);
-  const current = await runsOf(db).findOne({ _id: run._id });
-  // "running" here means an earlier step was cut off before it could say how it ended.
-  const genre = current?.genres.find((g) => g.status === "waiting" || g.status === "running");
-  if (!current || !genre) return;
-  if (genre.tries >= MAX_TRIES) await setGenre(db, run._id, genre.name, "failed");
-  else await genreStep(db, current, genre.name);
+  const genre = await claimGenre(db, run._id, new Date());
+  if (!genre) return !(await isBeingSearched(db, run._id, new Date()));
+  await genreStep(db, planned, genre);
+  return true;
 }

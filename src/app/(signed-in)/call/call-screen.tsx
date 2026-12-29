@@ -51,26 +51,28 @@ export default function CallScreen({ unfinishedRun, lastBooksRun, searchesLeft, 
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [shownRun, setShownRun] = useState<string | null>(null);
+  // Once its books are on screen a search stays there, though it is no longer unfinished.
+  const [followed, setFollowed] = useState<string | null>(null);
   if (call.phase === "live") return <LiveCallView call={call} />;
 
   // A search left running, for example by a locked phone, is picked up on return.
   const latest = call.search?.runId;
   const isIdle = call.phase === "idle";
-  const runId = runToShow({ idle: isIdle, found: latest, unfinished: unfinishedRun, dismissed });
-  const showBooks = (id: string) => {
-    setShownRun(id);
-    setOpenRun(id);
-  };
+  const runId =
+    followed ?? runToShow({ idle: isIdle, found: latest, unfinished: unfinishedRun, dismissed });
   if (openRun) {
     return <DeckView key={openRun} runId={openRun} onCallAgain={() => setOpenRun(null)} />;
   }
   if (runId) {
-    const leave = () => setDismissed(runId);
-    const open = () => {
-      leave();
-      showBooks(runId);
+    const leave = () => {
+      setDismissed(runId);
+      setFollowed(null);
     };
-    return <SearchView key={runId} runId={runId} onBooks={open} onCallAgain={leave} />;
+    const keep = () => {
+      setShownRun(runId);
+      setFollowed(runId);
+    };
+    return <SearchView key={runId} runId={runId} onBooks={keep} onCallAgain={leave} />;
   }
   const lastBooks = shownRun ?? lastBooksRun;
 
@@ -92,7 +94,7 @@ export default function CallScreen({ unfinishedRun, lastBooksRun, searchesLeft, 
         </button>
       )}
       {lastBooks && (
-        <button className="button light" type="button" onClick={() => showBooks(lastBooks)}>
+        <button className="button light" type="button" onClick={() => setOpenRun(lastBooks)}>
           See last books
         </button>
       )}

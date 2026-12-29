@@ -10,13 +10,24 @@ const BOOKS = [
   { id: "E2E-R1", genre: "romance", rank: 1, title: "The Romance Pick" },
   { id: "E2E-F1", genre: "fantasy", rank: 1, title: "The Fantasy Pick" },
   { id: "E2E-F2", genre: "fantasy", rank: 2, title: "The Second Fantasy" },
+  { id: "E2E-H1", genre: "history", rank: 1, title: "The History Pick" },
 ];
 
 const client = new MongoClient(process.env.MONGODB_URI ?? "");
 const database = () => client.db(DATABASE);
 
-/** What a finished call would have left behind for this reader. */
-async function seedSearch(db: Db, userId: string) {
+const picksFor = (runId: string, userId: string, genre?: string) =>
+  BOOKS.filter((book) => (genre ? book.genre === genre : book.genre !== "history")).map(({ id, genre, rank }) => ({
+    run_id: runId,
+    user_id: userId,
+    genre,
+    rank,
+    ol_work_id: id,
+    why_line: "Because you asked for something light.",
+  }));
+
+/** What a finished call would have left behind. `ready` keeps only that genre's picks. */
+async function seedSearch(db: Db, userId: string, ready?: string) {
   const genres = ["romance", "fantasy"].map((name) => ({ name, status: "ready", tries: 1 }));
   const { insertedId } = await db.collection("research_runs").insertOne({
     user_id: userId,
@@ -29,6 +40,7 @@ async function seedSearch(db: Db, userId: string) {
     created_at: new Date(),
   });
   const runId = String(insertedId);
+  await db.collection("books").deleteMany({});
   await db.collection("books").insertMany(
     BOOKS.map(({ id, title }) => ({
       ol_work_id: id,
@@ -41,16 +53,7 @@ async function seedSearch(db: Db, userId: string) {
       source_urls: [],
     })),
   );
-  await db.collection("recommendations").insertMany(
-    BOOKS.map(({ id, genre, rank }) => ({
-      run_id: runId,
-      user_id: userId,
-      genre,
-      rank,
-      ol_work_id: id,
-      why_line: "Because you asked for something light.",
-    })),
-  );
+  await db.collection("recommendations").insertMany(picksFor(runId, userId, ready));
   return runId;
 }
 
@@ -157,4 +160,114 @@ test("the search screen keeps the phone awake", async ({ page }) => {
   await expect.poll(locks).toEqual({ taken: 1, released: 0 });
   answer();
   await expect.poll(locks).toEqual({ taken: 1, released: 1 });
+});
+
+test("books appear while the search is still going", async ({ page }) => {
+  await signUp(page, "e2e-early@example.com");
+  const user = await database().collection("users").findOne({ email: "e2e-early@example.com" });
+  const userId = String(user?._id);
+  const runId = await seedSearch(database(), userId, "romance");
+  const found = { history: 0, fantasy: 0, romance: 1 };
+  // Unfinished in the database too, so that the server brings it back after a tab change.
+  const genres = Object.entries(found).map(([name, books]) => ({
+    name,
+    status: books ? "ready" : "running",
+    tries: 1,
+  }));
+  await database().collection("research_runs").updateOne({ call_id: `e2e-${userId}` }, { $set: { genres } });
+  const status = () => {
+    const genres = Object.entries(found).map(([name, books]) => ({
+      name,
+      books,
+      status: books ? "ready" : "running",
+    }));
+    return { ok: true, data: { genres, done: genres.every((genre) => genre.books > 0) } };
+  };
+  // Each search step stays open until the test lets it end.
+  const steps: (() => void)[] = [];
+  await page.route("**/api/research/**", async (route) => {
+    if (route.request().method() === "POST") await new Promise<void>((end) => steps.push(end));
+    await route.fulfill({ json: status() });
+  });
+  const data = { searchReady: true, runId, limited: false };
+  await page.route("**/api/calls", (route) => route.fulfill({ json: { ok: true, data } }));
+  const card = page.locator(".book-card h2");
+  const arrive = async (genre: "history" | "fantasy") => {
+    await expect.poll(() => steps.length).toBeGreaterThan(0);
+    const picks = picksFor(runId, userId, genre);
+    await database().collection("recommendations").insertMany(picks);
+    found[genre] = picks.length;
+    // Including any left over from before a tab change, whose answers nobody reads.
+    steps.splice(0).forEach((end) => end());
+  };
+
+  await page.getByRole("button", { name: /talk/i }).click();
+  await expect(card).toHaveText("The Romance Pick");
+
+  // Away to another screen and back while the search is going: it is picked up again.
+  await page.getByRole("link", { name: "My books" }).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole("link", { name: "Bookworm" }).click();
+  await expect(card).toHaveText("The Romance Pick");
+
+  // An earlier genre arrives: it waits behind, and the card on screen is not swapped.
+  await arrive("fantasy");
+  await expect(page.locator(".deck-card.behind")).toContainText("The Fantasy Pick");
+  await expect(card).toHaveText("The Romance Pick");
+
+  await swipeLeft(page);
+  await expect(card).toHaveText("The Fantasy Pick");
+  await swipeLeft(page);
+  await expect(card).toHaveText("The Second Fantasy");
+  await swipeLeft(page);
+  await expect(page.getByRole("heading", { name: /Finding more/ })).toBeVisible();
+
+  await arrive("history");
+  await expect(card).toHaveText("The History Pick");
+  await swipeLeft(page);
+  await expect(page.getByRole("heading", { name: /for now/ })).toBeVisible();
+});
+
+test("a reload that fails can be tried again, even after a swipe", async ({ page }) => {
+  await signUp(page, "e2e-offline@example.com");
+  const user = await database().collection("users").findOne({ email: "e2e-offline@example.com" });
+  const userId = String(user?._id);
+  const runId = await seedSearch(database(), userId, "romance");
+  const status = (fantasy: number) => ({
+    ok: true,
+    data: {
+      done: fantasy > 0,
+      genres: [
+        { name: "romance", books: 1, status: "ready" },
+        { name: "fantasy", books: fantasy, status: fantasy ? "ready" : "running" },
+      ],
+    },
+  });
+  let end = () => {};
+  const step = new Promise<void>((resolve) => (end = resolve));
+  await page.route("**/api/research/**", async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: status(0) });
+    await step;
+    await route.fulfill({ json: status(2) });
+  });
+  const data = { searchReady: true, runId, limited: false };
+  await page.route("**/api/calls", (route) => route.fulfill({ json: { ok: true, data } }));
+  const card = page.locator(".book-card h2");
+
+  await page.getByRole("button", { name: /talk/i }).click();
+  await expect(card).toHaveText("The Romance Pick");
+
+  // The phone loses its connection just as the second genre's books are fetched.
+  await page.route("**/api/recommendations**", (route) => route.abort());
+  await database().collection("recommendations").insertMany(picksFor(runId, userId, "fantasy"));
+  const failed = page.waitForEvent("requestfailed");
+  end();
+  await failed;
+  await swipeLeft(page);
+
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await page.unroute("**/api/recommendations**");
+  await again.click();
+  await expect(card).toHaveText("The Fantasy Pick");
 });
