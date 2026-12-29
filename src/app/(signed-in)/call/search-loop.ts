@@ -19,16 +19,41 @@ const step = (runId: string, retry: boolean) =>
     signal: AbortSignal.timeout(STEP_TIMEOUT_MS),
   });
 
+/** The parts of the page this needs, so that a test can stand in for it. */
+type Page = Pick<Document, "visibilityState" | "addEventListener" | "removeEventListener">;
+
+/** Notes whether the page was put away, as by a locked phone, while a request ran. */
+function watchPage(page: Page | undefined) {
+  let wasAway = page?.visibilityState === "hidden";
+  let onBack = () => {};
+  const note = () => {
+    if (page?.visibilityState === "hidden") wasAway = true;
+    else onBack();
+  };
+  page?.addEventListener("visibilitychange", note);
+  return {
+    wasAway: () => wasAway,
+    back: () =>
+      new Promise<void>((resolve) => {
+        if (page?.visibilityState !== "hidden") return resolve();
+        onBack = resolve;
+      }),
+    stop: () => page?.removeEventListener("visibilitychange", note),
+  };
+}
+
 export async function runSearch(
   runId: string,
   retry: boolean,
   onStatus: (status: SearchStatus) => void,
   stopped: () => boolean,
+  page: Page | undefined = globalThis.document,
 ): Promise<"done" | "failed" | "stopped"> {
   let retrying = retry;
   // A genre that failed gets one more try without being asked. The server caps the tries.
   let hasRetried = retry;
   while (!stopped()) {
+    const watch = watchPage(page);
     try {
       const response = await step(runId, retrying);
       if (response.status === 409) {
@@ -44,7 +69,11 @@ export async function runSearch(
       retrying = retryNow;
       hasRetried ||= retryNow;
     } catch {
-      return "failed";
+      // A locked phone breaks the request. Once the user is back, carry on.
+      if (!watch.wasAway()) return "failed";
+      await watch.back();
+    } finally {
+      watch.stop();
     }
   }
   return "stopped";

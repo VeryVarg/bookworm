@@ -64,6 +64,8 @@ npm run dev
 
 `npm test` runs the tests. The database tests are skipped without `MONGODB_URI`.
 
+`npm run test:e2e` takes a new reader from sign-up to a saved book, on a phone-sized screen in your installed Chrome. The call is faked and nothing paid is called. It needs the settings in `.env`.
+
 ### Deploy to Vercel
 
 1. In Vercel, choose **Add New > Project** and import this repository. Keep the detected Next.js settings.

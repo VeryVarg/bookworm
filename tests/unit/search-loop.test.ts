@@ -74,6 +74,68 @@ describe("runSearch", () => {
   });
 });
 
+/** A page that can be put away and brought back, as a phone does when it locks. */
+function fakePage() {
+  const listeners = new Set<() => void>();
+  const page = {
+    visibilityState: "visible" as DocumentVisibilityState,
+    addEventListener: (_: string, listener: unknown) => void listeners.add(listener as () => void),
+    removeEventListener: (_: string, listener: unknown) =>
+      void listeners.delete(listener as () => void),
+    turn(state: DocumentVisibilityState) {
+      page.visibilityState = state;
+      listeners.forEach((listener) => listener());
+    },
+  };
+  return page;
+}
+
+/** The first request breaks after `meanwhile` has happened; the next one finishes the search. */
+function breakOnce(meanwhile: () => void) {
+  const fetchMock = vi.fn<typeof fetch>(async () => {
+    if (fetchMock.mock.calls.length > 1) return reply("ready", true);
+    meanwhile();
+    throw new Error("connection lost");
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const run = (page: ReturnType<typeof fakePage>) =>
+  runSearch("run1", false, () => {}, () => false, page);
+
+describe("runSearch and a locked phone", () => {
+  test("waits until the phone is back, then carries on by itself", async () => {
+    const page = fakePage();
+    const requests = breakOnce(() => page.turn("hidden"));
+
+    const outcome = run(page);
+    await vi.runAllTimersAsync();
+    expect(requests).toHaveBeenCalledTimes(1);
+
+    page.turn("visible");
+    expect(await outcome).toBe("done");
+    expect(requests).toHaveBeenCalledTimes(2);
+  });
+
+  test("carries on when the break shows only after the phone is unlocked", async () => {
+    const page = fakePage();
+    breakOnce(() => {
+      page.turn("hidden");
+      page.turn("visible");
+    });
+
+    expect(await run(page)).toBe("done");
+  });
+
+  test("reports a request that broke with the screen in view", async () => {
+    const page = fakePage();
+    breakOnce(() => {});
+
+    expect(await run(page)).toBe("failed");
+  });
+});
+
 describe("runToShow", () => {
   const none = { found: undefined, unfinished: null, dismissed: null };
 
