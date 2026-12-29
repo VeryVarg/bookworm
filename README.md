@@ -1,52 +1,61 @@
 # Bookworm
 
-## Tell it your mood. Get a book you'll finish.
+## Tinder for books. You talk first, then you swipe.
 
 You know this one. Five stars, gorgeous cover, full price. Then the bookmark stops at page 40 and never moves again.
 
-The stars were honest. They came from people who aren't you. A rating has no idea that you're tired, that you read in bed, or that one more bleak ending will finish you off.
+The stars were honest. They came from people who aren't you. A rating can't know you're tired, that you read in bed, or that one more bleak ending will finish you off.
 
-**So Bookworm asks.** You talk, it listens, and it hands you books one card at a time, each with why it picked it. Open one to see what other readers complained about.
+So Bookworm asks you. You talk for a few minutes. Then the books come one card at a time, and you swipe.
 
-## Talk. Wait a minute. Swipe.
+**[Try it on your phone](https://bookworm-eight-alpha.vercel.app)**. It runs in the browser, so there's nothing to install.
+
+## Here is how it goes
 
 | | What you do | What you get |
 |---|---|---|
-| **1. Talk** | Tap once and answer out loud. No forms, no star ratings. | Four short questions about what you're in the mood for, what you loved and what you put down |
-| **2. Wait** | Put the kettle on. | Books matched to your answers, each one checked to exist in English |
-| **3. Swipe** | Judge one book at a time. | A shortlist that is yours |
+| **1. Talk** | Tap once and answer out loud. No forms, no star ratings. | Four short questions: what you're in the mood for, what you loved, what you put down, what to stay away from |
+| **2. Wait** | Put the kettle on. About a minute. | Books matched to your answers, each one checked to exist in English |
+| **3. Swipe** | Judge one book at a time. | A shortlist that is yours, with a line on why each one fits you |
 
-## Read the complaints before you pay
+The call lasts 10 minutes at most. Most of it is Bookworm listening.
 
-Open any book to see up to three things readers liked and up to three they didn't.
+## Swipe right means "tell me more"
 
-"Slow first hundred pages" is far cheaper to learn before you buy than in chapter four.
-
-## A deck that follows your heart
+This is where it differs from the dating app. A right swipe doesn't say you like the book. It opens the book, so you see the pages, the praise, and the complaints before you spend a rupee.
 
 | Your move | What happens |
 |---|---|
-| **Swipe right**, or tap ⓘ | The book opens: pages, praise, complaints |
-| **Swipe left**, or tap ✕ | Gone, and left out of your next search |
+| **Swipe right**, or tap the info button | The book opens: pages, praise, complaints |
+| **Swipe left**, or tap the cross | Not for me. Gone, and left out of your next search |
 | **Swipe down** | "Already read it." Noted |
-| **Tap the heart** | Saved, and the deck leans your way |
+| **Tap the heart** | Saved. This is the only thing that counts as loving a book |
 
-The first three cards come from three different directions. Heart one, and the cards that follow come from there. Heart two, and they take turns.
+The first three cards come from three different directions. Heart one, and the cards after it lean that way. Heart two, and they take turns.
+
+## Read the complaints before you pay
+
+Every book shows up to three things readers liked and up to three they didn't.
+
+"Slow first hundred pages" is far cheaper to learn before you buy than in chapter four.
 
 ## A shelf that remembers
 
-**Saved. Started. Finished. Dropped.** Move a book as you go and leave yourself a private note: *borrow this one first*.
+**Saved. Started. Finished. Dropped.** Move a book along as you read and leave yourself a private note, like *borrow this one first*.
 
-Anything you've saved, passed on or read stays out of your next search. You won't be sold the same book twice.
+Anything you've saved, passed on or read stays out of your next search. You won't be pitched the same book twice.
 
 ## What it won't pretend
 
-- It tries to keep out what you can't stand, and tells you it can't guarantee it.
-- When it finds no reader opinions on a book, it says so.
+- It tries to keep out what you can't stand, and says on screen that it can't promise to.
+- When it finds no reader opinions on a book, it tells you.
+- It shows fewer books rather than weak matches. Sometimes that means a short deck.
 
 ## Where it is today
 
-Early testing with a small group. It runs in your phone's browser, so there's nothing to install. For readers 18 and over.
+Early testing with a small group, so expect rough edges. It works in English. Hinglish is still being tested, so I can't promise it yet. For readers 18 and over.
+
+Hit a bug, or got a book you hated? [Open an issue](https://github.com/VeryVarg/bookworm/issues). I read them all.
 
 ---
 
