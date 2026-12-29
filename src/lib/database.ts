@@ -1,4 +1,9 @@
-import { MongoClient, type Db } from "mongodb";
+import {
+  MongoClient,
+  type IndexOptions,
+  type Db,
+  type IndexSpecification,
+} from "mongodb";
 
 const DEFAULT_DATABASE = "bookworm";
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -21,6 +26,22 @@ export async function getDb(): Promise<Db> {
     });
 
   return (await store.bookwormMongo).db(process.env.MONGODB_DB ?? DEFAULT_DATABASE);
+}
+
+// Keyed by database name: the driver hands out a new Db object on every call.
+const indexed = new Set<string>();
+
+/** Creates an index the first time this server needs it. MongoDB does nothing if it exists. */
+export async function ensureIndex(
+  db: Db,
+  collection: string,
+  keys: IndexSpecification,
+  options?: IndexOptions,
+): Promise<void> {
+  const key = `${db.databaseName}.${collection}.${JSON.stringify(keys)}`;
+  if (indexed.has(key)) return;
+  await db.collection(collection).createIndex(keys, options);
+  indexed.add(key);
 }
 
 export async function closeDb(): Promise<void> {

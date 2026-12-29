@@ -65,3 +65,5 @@ export const fieldList = (): string =>
       }),
     )
     .join("\n");
+
+export { CONTENT, GENRE, MOOD, STYLE };

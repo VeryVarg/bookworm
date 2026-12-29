@@ -1,5 +1,6 @@
 import { interactionInput } from "@/features/call/call-input";
 import { callsOf, findOwnCall } from "@/features/call/calls";
+import { recordCallEvent } from "@/features/events/events";
 import { failure, ok } from "@/lib/api";
 import { getDb } from "@/lib/database";
 import { readSignedIn, unexpected } from "@/lib/route";
@@ -18,6 +19,8 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
       { _id: call._id },
       { $addToSet: { sarvam_interaction_ids: input.body.sarvamInteractionId } },
     );
+    // The phone sends this once the voice service has accepted the call.
+    await recordCallEvent(db, "call_started", input.userId, String(call._id));
     return ok({});
   } catch (error) {
     return unexpected("Saving the call reference", error);

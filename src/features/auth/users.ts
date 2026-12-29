@@ -1,7 +1,5 @@
 import type { Db } from "mongodb";
-
-// Keyed by name: the driver hands out a new Db object on every call.
-const indexed = new Set<string>();
+import { ensureIndex } from "@/lib/database";
 
 /** Creates the user, or records fresh consent for a known email. Returns the user ID. */
 export async function saveSignIn(
@@ -9,10 +7,7 @@ export async function saveSignIn(
   input: Readonly<{ email: string; policyVersion: string; now: Date }>,
 ): Promise<string> {
   const users = db.collection("users");
-  if (!indexed.has(db.databaseName)) {
-    await users.createIndex({ email: 1 }, { unique: true });
-    indexed.add(db.databaseName);
-  }
+  await ensureIndex(db, "users", { email: 1 }, { unique: true });
 
   const user = await users.findOneAndUpdate(
     { email: input.email },

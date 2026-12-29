@@ -16,7 +16,7 @@ A1 Summary, A2 Problem, A3 Users, A4 Goals and non-goals, A5 User stories, A6 Qu
 
 ## A1. Summary
 
-Bookworm is a voice-first book recommendation app for phones. The user talks to a voice guide for up to 10 minutes. The app then shows books in 3 genres, each with what Reddit readers liked and disliked.
+Bookworm is a voice-first book recommendation app for phones. The user talks to a voice guide for up to 10 minutes. The app then shows book cards from 3 genres, one at a time, each with what readers liked and disliked.
 
 ## A2. Problem
 
@@ -78,19 +78,20 @@ Also out: buying books, social features, typing answers during the call.
 - If all lines are in use: "Bookworm is busy, try again in a minute".
 
 **US3. As a user, I get books that fit, so I don't waste money.**
-- 3 genres, 3 books each, and up to 3 more behind "See more". Only strong matches, so there may be fewer.
+- 3 genres, up to 6 books each. Only strong matches, so there may be fewer.
+- The first three cards are the best book of each genre. After them, only genres with a hearted book, mixed. With no heart yet, all three in turn.
 - A book the user already marked is never shown.
 - Books that break a firm "avoid" are removed on a best-effort basis, and the screen says so.
 - Every book is confirmed in Open Library with an English edition.
 - Each card says why it fits, in 20 words or fewer, tied to something the user said.
-- A genre can be opened as soon as its books are ready.
+- The cards open when all three genres have been searched. Genre names are not shown.
 
 **US4. As a user, I swipe through cards, so choosing is quick.**
 - Right opens details, left means not for me, down means already read, the heart saves.
 - A short animation shows these the first time.
 
 **US5. As a user, I see the good and bad of a book before I pick it.**
-- Up to 3 pros and 3 cons, one line each, with source links.
+- Up to 3 pros and 3 cons, one line each. The app does not name or link where they were read (decided 2026-12-29, as the source will change).
 - If there are none: "No reader opinions found".
 
 **US6. As a user, I track my books.**
@@ -170,7 +171,7 @@ With 10 users these numbers are a signal only. Talk to each user as well.
 ## 2. Screens and flow
 
 ```
-S1 Welcome -> S2 Call -> S3 Searching -> S4 Genres -> S5 Cards -> S6 Details
+S1 Welcome -> S2 Call -> S3 Searching -> S5 Cards -> S6 Details
                                                           tab: S7 My books
 ```
 
@@ -178,15 +179,14 @@ S1 Welcome -> S2 Call -> S3 Searching -> S4 Genres -> S5 Cards -> S6 Details
 |---|---|---|---|
 | S1 Welcome | Three steps, one per screen: opening line, email, then policy text with one checkbox for age (18 or older) and consent | Find my book, Continue, Back | Continue disabled until the email is valid, then until the box is ticked |
 | S2 Call | Bookworm, state (connecting, listening, speaking), time left | Call, Mute, End | Mic blocked: say how to allow it. All lines busy: "Bookworm is busy, try again in a minute" |
-| S3 Searching | Progress for each of the 3 genres | Wait | A genre that fails shows "Retry" |
-| S4 Genres | 3 genre buttons; a genre unlocks when its books are ready | Pick a genre | All 3 empty: "I couldn't find a strong match" and "Call again" |
-| S5 Cards | One book card at a time, with the "why this fits you" line | Swipes and heart | After the last card: "Change genre" or "See more" (books ranked 4 to 6; hidden if there are none) |
-| S6 Details | Cover, title, author, pages, why line, up to 3 pros, up to 3 cons, source links, "we try to filter what you avoid, but cannot guarantee it" | Heart, Already read, Back | No Reddit opinions: "No reader opinions found" |
+| S3 Searching | One progress bar, no genre names | Wait | A failed genre is tried once more by itself. Nothing found: "I couldn't find a strong match" and "Call again" |
+| S5 Cards | One book card at a time: cover, title, author, "why this fits you" line | Swipes, and buttons for Not for me, Details, Save | After the last card: "That's all for now" and "Call again" |
+| S6 Details | Cover, title, author, pages, why line, up to 3 pros, up to 3 cons, "we try to filter what you avoid, but cannot guarantee it" | Save, Already read, Back | No opinions: "No reader opinions found" |
 | S7 My books | Saved, Started, Finished, Dropped lists | Change status, write a private note | "Nothing here yet" |
 
 **Design language (decided 2026-12-29):** follow the Wavelength screenshots in `Wavelength/` for every UI and UX choice: cream background, large serif headings with one italic word, one question per screen, a tall black button at the bottom, pill tabs at the top, and a glowing assistant (ours is amber with reading glasses). Do not use Wavelength's artwork or mascot.
 
-**Gestures on S5:** right = open details. Left = not for me. Down = already read (saved as finished). Heart button = save. The first time, a short animation shows all four.
+**Gestures on S5:** right = open details. Left = not for me. Down = already read (saved as finished). Heart button = save, and it is the only thing that counts as loving a book. The first time, a short animation shows all four.
 
 **Returning user:** chooses "New call" or "See last books" (shown when an earlier search has results). Saved books still show in My books.
 
@@ -416,6 +416,24 @@ Steps 2-4, one per genre:
 
 ---
 
+### As built in step 3 (these replace the Exa details above)
+
+- The three search agents and the reviews agent run on OpenAI (`gpt-6-luna`) with web search limited to reddit.com. The orchestrator and the extractor stay on Sarvam
+- The reviews agent runs once per book, not once per genre: OpenAI returns the pages it read, not their text, so the same call has to search and summarise
+- Code decides which search agents start. The orchestrator writes their instructions
+- Each person gets 3 searches in any 24 hours. Calls are not limited. A search is made when a call ends with at least one answer
+- A search stopped halfway carries on when the user returns within 24 hours
+- The search record is also made when the closing line arrives, in case the phone never reports the end
+- A search waits until every answer is read; after 6 tries at a line it goes on without it
+- A genre gets 3 tries. Research with no Reddit page behind it is not saved for reuse
+- Of an "avoid" that fits no list, at most 5 words are sent on. OpenAI is asked not to store requests
+- Open Library is sent `User-Agent: Bookworm`, with no email address
+- Measured once on 2026-12-29: about 75 seconds and an estimated $0.25 of OpenAI for three genres
+- A book the user has saved, passed on or read is left out before reviews are paid for
+- Card order is worked out on the phone (`features/recommendations/deck.ts`)
+
+---
+
 ## 7. Prompts
 
 `{{...}}` is filled in when the prompt runs.
@@ -609,13 +627,13 @@ Return JSON:
 | Collection | Fields | Indexes |
 |---|---|---|
 | users | `_id`, email, consent_at, policy_version, adult_confirmed, created_at | email (unique) |
-| calls | `_id`, user_id, sarvam_interaction_ids[], status (live, ended, dropped), language, started_at, ended_at | user_id |
-| turns | call_id, n, speaker (user, bot), text, question, answer_state, signals[] (record in 5.1), extracted (true/false) | call_id + n (unique) |
-| research_runs | `_id`, call_id, user_id, brief, genres[] {name, status (waiting, running, ready, empty, failed)}, candidates[], pass, lock_at | call_id (unique) |
+| calls | `_id`, user_id, sarvam_interaction_ids[], status (live, ended, dropped), language, started_at, live_since (start of the current connection), last_line_at, ended_at, end_reason (null while live), closing_said | user_id |
+| turns | call_id, n, speaker (user, bot), text, question, answer_state, signals[] (record in 5.1), extracted (true/false), attempts (tries by the extractor, at most 3) | call_id + n (unique) |
+| research_runs | `_id`, call_id, user_id, brief (null until planned), genres[] {name, status (waiting, running, ready, empty, failed), tries (at most 3)}, agents[] {name, focus}, candidates[], lock_at, created_at | call_id (unique); user_id + created_at |
 | books | ol_work_id, title, author, cover_id, pages, pros[], cons[], content_tags[], mood_tags[], style_tags[], genre, source_urls[], researched_at | ol_work_id (unique) |
 | recommendations | run_id, user_id, genre, ol_work_id, rank, why_line | run_id + genre + rank |
 | library | user_id, ol_work_id, saved, not_for_me, status (started, finished, dropped, none), note, updated_at | user_id + ol_work_id (unique) |
-| events | user_id, name, at, data | name + at |
+| events | user_id, name, at, data ({call_id} for call events) | name + at |
 
 ---
 
@@ -626,17 +644,17 @@ All routes except the first need the session cookie. Every body is checked again
 | Route | Request | Response data | Errors |
 |---|---|---|---|
 | POST /api/session | email, consent, adult | userId; sets cookie | 400 |
-| POST /api/calls | none | callId, startQuestion, nextN. Returns a call dropped in the last 30 minutes, or its runId if question 4 was answered | 429 all lines busy |
+| POST /api/calls | none | callId, startQuestion, nextN. Returns a call dropped in the last 30 minutes, or searchReady, runId and limited if question 4 was answered | 429 all lines busy |
 | GET /api/sarvam/orgs/:org/workspaces/:ws/apps/:app/url | query from the SDK | **`{url, reference_id}` with no wrapper** (the SDK reads it) | 403 wrong IDs, 429 |
 | PATCH /api/calls/:id | sarvamInteractionId (added to the list) | ok | 403 not your call |
 | POST /api/calls/:id/turns | n, speaker, text | ok | 409 same n (ignore) |
-| POST /api/calls/:id/end | reason | runId (none for connection_lost) | 404 |
-| POST /api/research/:runId/next | none | genre statuses, done | 409 step already running |
+| POST /api/calls/:id/end | reason | runId (none for connection_lost, nothing answered, or the day's searches used), limited | 404 |
+| POST /api/research/:runId/next | retry (optional) | genre statuses, done | 409 step already running |
 | GET /api/research/latest | none | runId of the user's latest search, or none | |
 | GET /api/research/:runId | none | genre statuses | 404 |
-| GET /api/recommendations | runId, genre | picks with book details | 404 |
+| GET /api/recommendations | runId | genres, and cards with book details and what the user did with each | 401, 404 |
 | GET /api/library | none | books by status | |
-| POST /api/library | workId, saved, notForMe, status, note | updated entry | 400 |
+| POST /api/library | workId, with saved, notForMe, status or note | ok | 400, 404 not recommended to this user |
 
 The call-link path comes from [the SDK's published code](https://unpkg.com/@sarvam/voice-agents-sdk/dist/modules/socket-manager.js). It has not been run yet.
 
@@ -677,7 +695,7 @@ The call-link path comes from [the SDK's published code](https://unpkg.com/@sarv
 
 **First-screen text**
 
-> Bookworm talks with you to find books. Our voice provider, Sarvam, processes and records the call and deletes it after 1 day. We keep the text of what you said and your book choices. We search Reddit using topics and book titles, never your full sentences.
+> Bookworm talks with you to find books. Our voice provider, Sarvam, processes and records the call and deletes it after 1 day. We keep the text of what you said and your book choices. OpenAI searches the web for us using topics and book titles, never your full sentences.
 >
 > [ ] I am 18 or older, and I agree to the above.
 
@@ -703,7 +721,7 @@ EXA_API_KEY=
 OPENAI_API_KEY=
 MONGODB_URI=
 SESSION_SECRET=
-CONTACT_EMAIL=          # only for the Open Library User-Agent, never shown to users
+CONTACT_EMAIL=          # not used by the app
 ```
 
 **Before building, the product owner:** creates the Bookworm agent in the Sarvam dashboard with the settings in section 4, commits a version of it, sets retention to 1 day before the first call (Settings, Workspace, Data policy; organisation Owner only; data is otherwise kept forever), creates the voice agent key (Settings, API Key), and fills `SARVAM_VOICE_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`. `SESSION_SECRET` is a long random string.
@@ -757,7 +775,14 @@ If only the Hinglish check fails, version 1 ships in English only. If anything e
 
 ## 15. Cost
 
-Events to record: call_started, call_completed, genre_ready, card_swiped, book_saved, status_changed.
+Events to record, each built in the step that creates it:
+
+| Event | Recorded when | Step |
+|---|---|---|
+| call_started | The voice service accepts the call. Once per call, also if resumed | 2 |
+| call_completed | Bookworm says the closing line. Once per call | 2 |
+| genre_ready | A genre's books are ready | 3 |
+| book_saved, card_swiped (left), status_changed (including already read) | The user acts on a book | 4 |
 
 **Per full run (estimate)**
 
@@ -778,7 +803,7 @@ Events to record: call_started, call_completed, genre_ready, card_swiped, book_s
 | Exa returns useful Reddit results | **Failed 2026-12-29:** 0 Reddit results for 10 books. Other sites work: without Goodreads and Amazon, 9 of 10 books showed a reader opinion. The source must be re-decided before step 3 |
 | OpenAI web search returns Reddit results | **Passed 2026-12-29:** 10 of 10 books, about $0.20 (`spikes/openai-reddit-check.mjs`, model `gpt-6-luna`). Step 3 must take links from the pages read (1 of 58 written links had the wrong subreddit) and ask for more than one thread (3 books rested on one). Point text is not checked against the threads |
 | Web calls are billed at ₹3.50 a minute | Check the bill after step 0 |
-| The transcript endpoint returns web calls | Step 2 |
+| The transcript endpoint returns web calls | **Passed 2026-12-29:** it returns each line with its role |
 | Exa's terms allow saving and showing results | Ask hello@exa.ai |
 
 ---

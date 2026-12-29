@@ -3,6 +3,7 @@ import type { Language } from "@/features/signals/types";
 import type { EndReason } from "./call-input";
 import { nextQuestion } from "./resume";
 import { listTurns } from "./turns";
+import { ensureIndex } from "@/lib/database";
 
 /** A call is counted as live for 11 minutes, one more than the longest call. */
 const LIVE_MS = 11 * 60_000;
@@ -20,11 +21,15 @@ export type Call = {
   live_since: Date;
   last_line_at?: Date;
   ended_at: Date | null;
+  /** Why the last connection stopped; null while the call is on. */
+  end_reason: EndReason | null;
+  /** Set when the closing line arrives, in case the phone closes before reporting the end. */
+  closing_said?: boolean;
 };
 
 export type StartResult =
   | { kind: "busy" }
-  | { kind: "answered" }
+  | { kind: "answered"; callId: string }
   | { kind: "ready"; callId: string; startQuestion: number; nextN: number };
 
 export const callsOf = (db: Db) => db.collection<Call>("calls");
@@ -37,8 +42,19 @@ export async function findOwnCall(db: Db, callId: string, userId: string) {
 
 /** A user who starts again has lost their open call, for example by closing the tab. */
 async function dropOpenCalls(db: Db, userId: string) {
+  // A call that reached the closing line is finished, not lost.
+  await callsOf(db).updateMany(
+    { user_id: userId, status: "live", closing_said: true },
+    [{ $set: { status: "ended", ended_at: "$last_line_at", end_reason: "closing_line" } }],
+  );
   await callsOf(db).updateMany({ user_id: userId, status: "live" }, [
-    { $set: { status: "dropped", ended_at: { $ifNull: ["$last_line_at", "$live_since"] } } },
+    {
+      $set: {
+        status: "dropped",
+        ended_at: { $ifNull: ["$last_line_at", "$live_since"] },
+        end_reason: "connection_lost",
+      },
+    },
   ]);
 }
 
@@ -61,6 +77,7 @@ const countOthersLive = (db: Db, userId: string, now: Date) =>
 
 /** A new call, or the dropped one picked up at its next question. */
 export async function startCall(db: Db, userId: string, now: Date): Promise<StartResult> {
+  await ensureIndex(db, "calls", { user_id: 1 });
   await dropOpenCalls(db, userId);
   const dropped = await findResumable(db, userId, now);
   const turns = dropped ? await listTurns(db, String(dropped._id)) : [];
@@ -68,14 +85,14 @@ export async function startCall(db: Db, userId: string, now: Date): Promise<Star
 
   if (dropped && startQuestion > LAST_QUESTION) {
     await callsOf(db).updateOne({ _id: dropped._id }, { $set: { status: "ended" } });
-    return { kind: "answered" };
+    return { kind: "answered", callId: String(dropped._id) };
   }
   if ((await countOthersLive(db, userId, now)) >= MAX_LIVE_CALLS) return { kind: "busy" };
 
   if (dropped) {
     await callsOf(db).updateOne(
       { _id: dropped._id },
-      { $set: { status: "live", live_since: now, ended_at: null } },
+      { $set: { status: "live", live_since: now, ended_at: null, end_reason: null } },
     );
     const nextN = (turns.at(-1)?.n ?? 0) + 1;
     return { kind: "ready", callId: String(dropped._id), startQuestion, nextN };
@@ -89,6 +106,7 @@ export async function startCall(db: Db, userId: string, now: Date): Promise<Star
     started_at: now,
     live_since: now,
     ended_at: null,
+    end_reason: null,
   });
   return { kind: "ready", callId: String(insertedId), startQuestion: 1, nextN: 1 };
 }
@@ -98,7 +116,7 @@ export async function endCall(db: Db, callId: string, reason: EndReason, now: Da
   const status = reason === "connection_lost" ? "dropped" : "ended";
   const { modifiedCount } = await callsOf(db).updateOne(
     { _id: new ObjectId(callId), status: "live" },
-    { $set: { status, ended_at: now } },
+    { $set: { status, ended_at: now, end_reason: reason } },
   );
   return modifiedCount > 0;
 }

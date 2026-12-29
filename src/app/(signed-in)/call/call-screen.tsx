@@ -1,8 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { Icon } from "@/components/art";
 import Orb from "@/components/orb";
 import LiveCallView from "./live-call-view";
+import { runToShow } from "./search-loop";
+import SearchView from "./search-view";
+import DeckView from "./deck-view";
 import { useCall, type Phase } from "./use-call";
 import type { CallIds } from "./voice-session";
 
@@ -19,8 +23,8 @@ const SCREENS: Partial<Record<Phase, Screen>> = {
   done: {
     lead: "That’s",
     accent: "all I need",
-    note: "Your answers are saved. Book suggestions are what we build next.",
-    action: null,
+    note: "Your answers are saved.",
+    action: "Call again",
   },
   dropped: {
     lead: "The call",
@@ -37,11 +41,42 @@ const PROBLEMS: Partial<Record<Phase, string>> = {
   failed: "The call didn’t go through. Check your internet and try again.",
 };
 
-export default function CallScreen(ids: CallIds) {
+const LIMIT_REACHED = "You’ve used today’s 3 searches. You can talk again, but new books come tomorrow.";
+
+type Props = CallIds &
+  Readonly<{ unfinishedRun: string | null; lastBooksRun: string | null; searchesLeft: number }>;
+
+export default function CallScreen({ unfinishedRun, lastBooksRun, searchesLeft, ...ids }: Props) {
   const call = useCall(ids);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [openRun, setOpenRun] = useState<string | null>(null);
+  const [shownRun, setShownRun] = useState<string | null>(null);
   if (call.phase === "live") return <LiveCallView call={call} />;
 
-  const screen = SCREENS[call.phase] ?? IDLE;
+  // A search left running, for example by a locked phone, is picked up on return.
+  const latest = call.search?.runId;
+  const isIdle = call.phase === "idle";
+  const runId = runToShow({ idle: isIdle, found: latest, unfinished: unfinishedRun, dismissed });
+  const showBooks = (id: string) => {
+    setShownRun(id);
+    setOpenRun(id);
+  };
+  if (openRun) {
+    return <DeckView key={openRun} runId={openRun} onCallAgain={() => setOpenRun(null)} />;
+  }
+  if (runId) {
+    const leave = () => setDismissed(runId);
+    const open = () => {
+      leave();
+      showBooks(runId);
+    };
+    return <SearchView key={runId} runId={runId} onBooks={open} onCallAgain={leave} />;
+  }
+  const lastBooks = shownRun ?? lastBooksRun;
+
+  const wasLeft = dismissed !== null && (latest ?? unfinishedRun) === dismissed;
+  const usedUp = call.search?.limited || (call.phase === "idle" && searchesLeft === 0);
+  const screen = (wasLeft ? undefined : SCREENS[call.phase]) ?? IDLE;
   const problem = PROBLEMS[call.phase];
   return (
     <>
@@ -56,6 +91,12 @@ export default function CallScreen(ids: CallIds) {
           <Icon name="arrow" />
         </button>
       )}
+      {lastBooks && (
+        <button className="button light" type="button" onClick={() => showBooks(lastBooks)}>
+          See last books
+        </button>
+      )}
+      {usedUp && <p className="soft">{LIMIT_REACHED}</p>}
       {problem && (
         <p className="alert" role="alert">
           {problem}

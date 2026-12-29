@@ -12,7 +12,14 @@ import {
   resumeGreeting,
   saysClosingLine,
 } from "@/features/call/live-call";
-import { createCall, endCall, postLine, saveInteraction, type NewCall } from "./call-api";
+import {
+  createCall,
+  endCall,
+  postLine,
+  saveInteraction,
+  type NewCall,
+  type Search,
+} from "./call-api";
 
 const SAMPLE_RATE = 16000;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -23,7 +30,11 @@ const HANG_UP_AFTER_MS = 8_000;
 
 export type CallIds = Readonly<{ orgId: string; workspaceId: string; appId: string; userId: string }>;
 export type Outcome = "idle" | "done" | "dropped" | "busy" | "failed";
-type Listener = Readonly<{ connected: () => void; speech: () => void }>;
+type Listener = Readonly<{
+  connected: () => void;
+  speech: () => void;
+  found: (search: Search) => void;
+}>;
 type ReadyCall = Extract<NewCall, { kind: "ready" }>;
 
 type Progress = {
@@ -144,7 +155,10 @@ async function talk(
 
 async function run(ids: CallIds, progress: Progress, listener: Listener): Promise<Outcome> {
   const call = await createCall();
-  if (call.kind === "answered") return "done";
+  if (call.kind === "answered") {
+    listener.found({ runId: call.runId, limited: call.limited });
+    return "done";
+  }
   if (call.kind !== "ready") return call.kind;
   progress.answered = call.startQuestion > 1;
 
@@ -167,7 +181,8 @@ async function run(ids: CallIds, progress: Progress, listener: Listener): Promis
 
   const reason = endReason({ ...progress, seconds: secondsSince(progress.connectedAt) });
   await sender.done();
-  await endCall(call.callId, reason);
+  const search = await endCall(call.callId, reason);
+  if (search) listener.found(search);
   if (progress.busy) return "busy";
   if (reason !== "connection_lost") return progress.answered ? "done" : "idle";
   return connected ? "dropped" : "failed";

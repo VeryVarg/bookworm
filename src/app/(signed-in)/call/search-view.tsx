@@ -1,0 +1,122 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Icon } from "@/components/art";
+import Orb from "@/components/orb";
+import { runSearch, type GenreProgress, type SearchStatus } from "./search-loop";
+
+function useSearch(runId: string) {
+  const [status, setStatus] = useState<SearchStatus | null>(null);
+  const [outcome, setOutcome] = useState<"searching" | "done" | "failed">("searching");
+  const [attempt, setAttempt] = useState(0);
+
+  // A search picked up again already has its genres: show them before the next step ends.
+  useEffect(() => {
+    let left = false;
+    fetch(`/api/research/${runId}`)
+      .then((response) => response.json())
+      .then((reply) => {
+        if (!left && reply.data?.genres.length) setStatus((current) => current ?? reply.data);
+      })
+      .catch(() => {});
+    return () => void (left = true);
+  }, [runId]);
+
+  useEffect(() => {
+    let left = false;
+    void runSearch(runId, attempt > 0, setStatus, () => left).then((result) => {
+      if (!left && result !== "stopped") setOutcome(result);
+    });
+    return () => void (left = true);
+  }, [runId, attempt]);
+
+  const retry = () => {
+    setOutcome("searching");
+    // Shown as waiting at once, not as failed until the step ends.
+    setStatus(
+      (current) =>
+        current && {
+          done: false,
+          genres: current.genres.map((g) => (g.canRetry ? { ...g, status: "waiting" } : g)),
+        },
+    );
+    setAttempt((n) => n + 1);
+  };
+  return { status, outcome, retry };
+}
+
+const Heading = ({ lead, accent }: Readonly<{ lead: string; accent: string }>) => (
+  <h1>
+    {lead} <em>{accent}</em>
+  </h1>
+);
+
+function headline(outcome: string, genres: GenreProgress[]) {
+  const isDone = outcome === "done";
+  const broke = isDone && genres.some((genre) => genre.status === "failed");
+  if (outcome === "failed" || broke) {
+    const note = "Check your internet, then try again.";
+    return { lead: "The search", accent: "stopped", note };
+  }
+  if (!isDone) {
+    const note = "Reading what readers say. This takes a few minutes.";
+    return { lead: "Finding your", accent: "books", note };
+  }
+  return { lead: "I couldn’t find a", accent: "strong match", note: "" };
+}
+
+/** Planning is the first of the steps; each genre searched is one more. */
+function Progress({ genres }: Readonly<{ genres: GenreProgress[] }>) {
+  const searched = genres.filter((g) => g.status !== "waiting" && g.status !== "running").length;
+  const done = genres.length ? (1 + searched) / (1 + genres.length) : 0;
+  const percent = Math.round(Math.max(done, 0.08) * 100);
+  return (
+    <div className="progress" role="progressbar" aria-label="Search progress" aria-valuenow={percent}>
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
+type Props = Readonly<{ runId: string; onBooks: () => void; onCallAgain: () => void }>;
+
+export default function SearchView({ runId, onBooks, onCallAgain }: Props) {
+  const { status, outcome, retry } = useSearch(runId);
+  const genres = status?.genres ?? [];
+  const isSearching = outcome === "searching";
+  const isReady = outcome === "done" && genres.some((genre) => genre.books > 0);
+  const { lead, accent, note } = headline(outcome, genres);
+  const needsRetry =
+    outcome === "failed" || (outcome === "done" && genres.some((genre) => genre.canRetry));
+
+  // Straight to the first card once there is one to show.
+  useEffect(() => {
+    if (isReady) onBooks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReady]);
+
+  if (isReady) return null;
+
+  return (
+    <>
+      <Orb variant={isSearching ? "speaking" : ""} />
+      <h1>
+        {lead} <em>{accent}</em>
+      </h1>
+      <p className="soft" aria-live="polite">
+        {note}
+      </p>
+      {isSearching && <Progress genres={genres} />}
+      {needsRetry && (
+        <button className="button" type="button" onClick={retry}>
+          Retry
+          <Icon name="arrow" />
+        </button>
+      )}
+      {!isSearching && (
+        <button className="button light" type="button" onClick={onCallAgain}>
+          Call again
+        </button>
+      )}
+    </>
+  );
+}

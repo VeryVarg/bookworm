@@ -18,7 +18,7 @@ npm run dev
 ## Deploy to Vercel
 
 1. In Vercel, choose **Add New > Project** and import this repository. Keep the detected Next.js settings.
-2. Before deploying, add every variable from [.env.example](.env.example) under **Environment Variables**.
+2. Before deploying, add every variable from [.env.example](.env.example) under **Environment Variables**. Book search needs `OPENAI_API_KEY`; set a monthly spend limit on that key in your OpenAI account.
 3. In MongoDB Atlas, open **Network Access** and allow Vercel to connect. Vercel's addresses change, so on the free plan this means `0.0.0.0/0`; use a long random database password.
 4. In the Sarvam dashboard, press **Commit agent**. Without a committed version, calls fail. Setup: [docs/bookworm-agent-setup.md](docs/bookworm-agent-setup.md).
 5. Deploy, then open the site on your phone and make one call.

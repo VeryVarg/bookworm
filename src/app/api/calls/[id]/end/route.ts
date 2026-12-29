@@ -1,6 +1,8 @@
 import { after } from "next/server";
 import { endInput } from "@/features/call/call-input";
 import { endCall, findOwnCall } from "@/features/call/calls";
+import { recordCallEvent } from "@/features/events/events";
+import { createRun } from "@/features/research/runs";
 import { extractPending } from "@/features/signals/extract";
 import { failure, ok } from "@/lib/api";
 import { getDb } from "@/lib/database";
@@ -20,8 +22,12 @@ export async function POST(request: Request, context: Context): Promise<Response
     const callId = String(call._id);
     const ended = await endCall(db, callId, input.body.reason, new Date());
     if (ended) after(() => extractPending(db, callId));
-    // The search that returns a run ID is build step 3.
-    return ok({ runId: null });
+    if (ended && input.body.reason === "closing_line") {
+      await recordCallEvent(db, "call_completed", input.userId, callId);
+    }
+    // A dropped call can still be carried on, so its search waits.
+    if (input.body.reason === "connection_lost") return ok({ runId: null, limited: false });
+    return ok(await createRun(db, input.userId, callId, new Date()));
   } catch (error) {
     return unexpected("Ending a call", error);
   }

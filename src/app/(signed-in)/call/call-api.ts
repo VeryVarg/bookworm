@@ -1,8 +1,12 @@
 import type { EndReason, TurnInput } from "@/features/call/call-input";
 
+/** The search a finished call started, if any. */
+export type Search = { runId: string | null; limited: boolean };
+
 export type NewCall =
   | { kind: "ready"; callId: string; startQuestion: number; nextN: number }
-  | { kind: "answered" | "busy" | "failed" };
+  | ({ kind: "answered" } & Search)
+  | { kind: "busy" | "failed" };
 
 /** Covers a resume, where the server first reads answers it has not read yet. */
 const TIMEOUT_MS = 20_000;
@@ -23,15 +27,24 @@ export async function createCall(): Promise<NewCall> {
     if (response.status === 429) return { kind: "busy" };
     const reply = await response.json();
     if (!reply.ok) return { kind: "failed" };
-    if (reply.data.searchReady) return { kind: "answered" };
+    if (reply.data.searchReady) {
+      const { runId, limited } = reply.data;
+      return { kind: "answered", runId, limited };
+    }
     return { kind: "ready", ...reply.data };
   } catch {
     return { kind: "failed" };
   }
 }
 
-export const saveInteraction = (callId: string, sarvamInteractionId: string) =>
-  send(`/api/calls/${callId}`, "PATCH", { sarvamInteractionId }).catch(() => {});
+/** Tried twice: the server counts the call as started from this. */
+export async function saveInteraction(callId: string, sarvamInteractionId: string) {
+  const save = () =>
+    send(`/api/calls/${callId}`, "PATCH", { sarvamInteractionId }).then((response) => {
+      if (response.status >= 500) throw new Error("Reference not saved");
+    });
+  await save().catch(() => save().catch(() => {}));
+}
 
 /** Throws when the line may not have been saved, so that it is sent again. */
 export const postLine = (callId: string) => async (line: TurnInput) => {
@@ -39,5 +52,11 @@ export const postLine = (callId: string) => async (line: TurnInput) => {
   if (response.status >= 500) throw new Error("Line not saved");
 };
 
-export const endCall = (callId: string, reason: EndReason) =>
-  send(`/api/calls/${callId}/end`, "POST", { reason }).catch(() => {});
+/** Tried twice: the search starts from this. */
+export async function endCall(callId: string, reason: EndReason): Promise<Search | null> {
+  const end = async () => {
+    const reply = await (await send(`/api/calls/${callId}/end`, "POST", { reason })).json();
+    return reply.ok ? (reply.data as Search) : null;
+  };
+  return end().catch(() => end().catch(() => null));
+}

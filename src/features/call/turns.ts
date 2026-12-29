@@ -1,5 +1,6 @@
 import type { Db } from "mongodb";
 import type { AnswerState, TurnSignal } from "@/features/signals/types";
+import { ensureIndex } from "@/lib/database";
 import type { TurnInput } from "./call-input";
 
 const DUPLICATE_KEY = 11000;
@@ -20,9 +21,6 @@ export type Turn = Readonly<{
 }>;
 
 export const turnsOf = (db: Db) => db.collection<Turn>("turns");
-
-// Keyed by name: the driver hands out a new Db object on every call.
-const indexed = new Set<string>();
 
 const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
@@ -47,10 +45,7 @@ async function removeShorterCopy(db: Db, callId: string, line: TurnInput) {
 
 /** Saves one line. False when this line number is already there. */
 export async function addTurn(db: Db, callId: string, line: TurnInput): Promise<boolean> {
-  if (!indexed.has(db.databaseName)) {
-    await turnsOf(db).createIndex({ call_id: 1, n: 1 }, { unique: true });
-    indexed.add(db.databaseName);
-  }
+  await ensureIndex(db, "turns", { call_id: 1, n: 1 }, { unique: true });
   try {
     // Only the user's lines are waiting for the extractor.
     const extracted = line.speaker === "bot";

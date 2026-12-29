@@ -81,6 +81,8 @@ describe.skipIf(!process.env.MONGODB_URI)("call routes", () => {
     model.mockImplementation(async () => answer(1));
     await (await collection("calls")).deleteMany({});
     await (await collection("turns")).deleteMany({});
+    await (await collection("events")).deleteMany({});
+    await (await collection("research_runs")).deleteMany({});
   });
   afterAll(async () => {
     await (await getDb()).dropDatabase();
@@ -175,7 +177,7 @@ describe.skipIf(!process.env.MONGODB_URI)("call routes", () => {
     model.mockImplementation(async () => answer(4, [horror]));
     const response = await end(data.callId, "user_end");
 
-    expect(await response.json()).toEqual({ ok: true, data: { runId: null } });
+    expect((await response.json()).data).toEqual({ runId: expect.any(String), limited: false });
     expect(await turns.findOne({ n: 1 })).toMatchObject({ extracted: true, question: 4 });
     expect(await callDoc(data.callId)).toMatchObject({ status: "ended" });
   });
@@ -222,7 +224,11 @@ describe.skipIf(!process.env.MONGODB_URI)("call routes", () => {
     await line(first.callId, 1, "user", "Nothing to avoid");
     await end(first.callId, "connection_lost");
 
-    expect((await start()).data).toEqual({ searchReady: true });
+    expect((await start()).data).toEqual({
+      searchReady: true,
+      runId: expect.any(String),
+      limited: false,
+    });
     expect(await callDoc(first.callId)).toMatchObject({ status: "ended" });
   });
 
@@ -305,5 +311,89 @@ describe.skipIf(!process.env.MONGODB_URI)("call routes", () => {
     await start();
 
     expect(model).not.toHaveBeenCalled();
+  });
+
+  const events = async () =>
+    (await collection("events")).find({}, { projection: { _id: 0, at: 0 } }).sort({ at: 1 }).toArray();
+  const names = async () => (await events()).map((event) => event.name);
+  const connect = (id: string, sarvamInteractionId: string) =>
+    PATCH(request("PATCH", { sarvamInteractionId }), at(id));
+  const closing = "Great, I'm finding your books now. They'll show up on your screen.";
+
+  test("records a call as started when it connects, once even if it is resumed", async () => {
+    const { data } = await start();
+    expect(await names()).toEqual([]);
+
+    await connect(data.callId, "first");
+    await end(data.callId, "connection_lost");
+    await start();
+    await connect(data.callId, "second");
+
+    expect(await events()).toEqual([
+      { user_id: "reader-1", name: "call_started", data: { call_id: data.callId } },
+    ]);
+  });
+
+  test("keeps why a call ended, and clears it when the call is picked up again", async () => {
+    const { data } = await start();
+    await end(data.callId, "connection_lost");
+    expect((await callDoc(data.callId))?.end_reason).toBe("connection_lost");
+
+    await start();
+    expect((await callDoc(data.callId))?.end_reason).toBeNull();
+
+    await end(data.callId, "time_limit");
+    expect((await callDoc(data.callId))?.end_reason).toBe("time_limit");
+  });
+
+  test("marks an abandoned open call as a lost connection", async () => {
+    const { data } = await start();
+    await (await collection("calls")).updateOne(
+      { _id: new ObjectId(data.callId) },
+      { $set: { live_since: minutesAgo(40) } },
+    );
+    await start();
+    expect((await callDoc(data.callId))?.end_reason).toBe("connection_lost");
+  });
+
+  test("records a completed call once when the closing line is said", async () => {
+    const { data } = await start();
+    await line(data.callId, 1, "bot", closing);
+    await end(data.callId, "closing_line");
+
+    expect(await names()).toEqual(["call_completed"]);
+  });
+
+  test("records a completed call even if the phone closes before the end is sent", async () => {
+    const { data } = await start();
+    await line(data.callId, 1, "bot", closing);
+
+    expect(await names()).toEqual(["call_completed"]);
+  });
+
+  test("does not count a call the user ended early as completed", async () => {
+    const { data } = await start();
+    await line(data.callId, 1, "user", closing);
+    await end(data.callId, "user_end");
+
+    expect(await names()).toEqual([]);
+  });
+
+  test("indexes calls by user and events by name and time", async () => {
+    const { data } = await start();
+    await connect(data.callId, "first");
+    const keys = async (name: string) =>
+      (await (await collection(name)).indexes()).map((index) => Object.keys(index.key).join("+"));
+
+    expect(await keys("calls")).toContain("user_id");
+    expect(await keys("events")).toContain("name+at");
+  });
+
+  test("keeps a call completed when the phone closes after the closing line", async () => {
+    const { data } = await start();
+    await line(data.callId, 1, "bot", closing);
+    await start();
+
+    expect(await callDoc(data.callId)).toMatchObject({ status: "ended", end_reason: "closing_line" });
   });
 });

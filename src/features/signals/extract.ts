@@ -9,9 +9,9 @@ import { readReply } from "./read-reply";
 const MAX_ATTEMPTS = 3;
 
 /** Counts a try before making it. False when the line has had its share. */
-async function claim(db: Db, line: Turn) {
+async function claim(db: Db, line: Turn, limit: number) {
   const { modifiedCount } = await turnsOf(db).updateOne(
-    { call_id: line.call_id, n: line.n, extracted: false, attempts: { $not: { $gte: MAX_ATTEMPTS } } },
+    { call_id: line.call_id, n: line.n, extracted: false, attempts: { $not: { $gte: limit } } },
     { $inc: { attempts: 1 } },
   );
   return modifiedCount > 0;
@@ -45,14 +45,19 @@ async function readLine(db: Db, turns: readonly Turn[], line: Turn) {
  * Reads the signals in a call's unread user lines, oldest first. A line that fails
  * stays unread, to be tried again when the call ends.
  */
-export async function extractPending(db: Db, callId: string, only?: number) {
+export async function extractPending(
+  db: Db,
+  callId: string,
+  only?: number,
+  limit = MAX_ATTEMPTS,
+) {
   const turns = await listTurns(db, callId);
   const unread = turns.filter(
     (turn) => !turn.extracted && (only === undefined || turn.n === only),
   );
   for (const line of unread) {
     try {
-      if (await claim(db, line)) await readLine(db, await listTurns(db, callId), line);
+      if (await claim(db, line, limit)) await readLine(db, await listTurns(db, callId), line);
     } catch (error) {
       // The message holds a status or a kind of error, never what the user said.
       const reason = error instanceof Error ? error.message.slice(0, 80) : "unknown";

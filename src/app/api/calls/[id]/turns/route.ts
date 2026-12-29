@@ -1,7 +1,10 @@
 import { after } from "next/server";
 import { turnInput } from "@/features/call/call-input";
 import { callsOf, findOwnCall } from "@/features/call/calls";
+import { saysClosingLine } from "@/features/call/live-call";
 import { addTurn } from "@/features/call/turns";
+import { recordCallEvent } from "@/features/events/events";
+import { createRun } from "@/features/research/runs";
 import { extractPending } from "@/features/signals/extract";
 import { failure, ok } from "@/lib/api";
 import { getDb } from "@/lib/database";
@@ -22,7 +25,16 @@ export async function POST(request: Request, context: Context): Promise<Response
 
     const callId = String(call._id);
     if (!(await addTurn(db, callId, input.body))) return failure(409, "Line already saved");
-    await callsOf(db).updateOne({ _id: call._id }, { $set: { last_line_at: new Date() } });
+    const closed = input.body.speaker === "bot" && saysClosingLine(input.body.text);
+    await callsOf(db).updateOne(
+      { _id: call._id },
+      { $set: { last_line_at: new Date(), ...(closed ? { closing_said: true } : {}) } },
+    );
+    // Counted here too, in case the phone closes before it can report the end.
+    if (closed) {
+      await recordCallEvent(db, "call_completed", input.userId, callId);
+      await createRun(db, input.userId, callId, new Date());
+    }
     // The phone does not wait for the model.
     if (input.body.speaker === "user") after(() => extractPending(db, callId, input.body.n));
     return ok({});

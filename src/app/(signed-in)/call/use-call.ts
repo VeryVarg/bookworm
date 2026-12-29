@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Search } from "./call-api";
 import { startVoiceCall, type CallIds, type Outcome } from "./voice-session";
 
 /** How long after its last sound Bookworm still counts as speaking. */
@@ -44,6 +45,7 @@ function useCallClock(isLive: boolean) {
 export function useCall(ids: CallIds) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [isMuted, setIsMuted] = useState(false);
+  const [search, setSearch] = useState<Search | null>(null);
   const call = useRef<ReturnType<typeof startVoiceCall> | null>(null);
   const isStarting = useRef(false);
   const isGone = useRef(false);
@@ -64,12 +66,13 @@ export function useCall(ids: CallIds) {
     isStarting.current = true;
     clock.reset();
     setIsMuted(false);
+    setSearch(null);
     try {
       const allowed = await microphoneAllowed();
       if (isGone.current) return;
       if (!allowed) return setPhase("mic_blocked");
       setPhase("live");
-      call.current = startVoiceCall(ids, clock);
+      call.current = startVoiceCall(ids, { ...clock, found: setSearch });
       setPhase(await call.current.outcome);
     } catch {
       setPhase("failed");
@@ -85,5 +88,5 @@ export function useCall(ids: CallIds) {
 
   const end = () => call.current?.end();
   const { isConnected, isSpeaking, seconds } = clock;
-  return { phase, isMuted, isConnected, isSpeaking, seconds, start, end, toggleMute };
+  return { phase, search, isMuted, isConnected, isSpeaking, seconds, start, end, toggleMute };
 }

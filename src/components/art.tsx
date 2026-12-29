@@ -31,7 +31,16 @@ export function BookStack() {
   );
 }
 
-type IconName = "back" | "arrow" | "info" | "mic" | "micOff" | "end" | "book";
+export type IconName =
+  | "back"
+  | "arrow"
+  | "info"
+  | "mic"
+  | "micOff"
+  | "end"
+  | "book"
+  | "close"
+  | "heart";
 
 const PATHS: Record<IconName, string> = {
   back: "M19 12H5m6-6-6 6 6 6",
@@ -41,6 +50,8 @@ const PATHS: Record<IconName, string> = {
   micOff: "M9 9v3a3 3 0 0 0 5 2m1-4V6a3 3 0 0 0-6-1m-4 7a7 7 0 0 0 11 6m3-6a7 7 0 0 1-.5 3M12 19v3M4 3l16 18",
   end: "M3 15v-2c5-5 13-5 18 0v2l-4 1-1-3a11 11 0 0 0-8 0l-1 3Z",
   book: "M12 7c-2-2-5-2-8-1v12c3-1 6-1 8 1 2-2 5-2 8-1V6c-3-1-6-1-8 1Zm0 0v12",
+  close: "M6 6l12 12M18 6 6 18",
+  heart: "M12 20S4 15.500 4 9.500A4.2 4.2 0 0 1 12 7.500a4.2 4.2 0 0 1 8 2c0 6-8 10.500-8 10.500Z",
 };
 
 export function Icon({ name }: Readonly<{ name: IconName }>) {

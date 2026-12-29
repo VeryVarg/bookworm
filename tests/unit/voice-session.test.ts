@@ -52,7 +52,7 @@ vi.mock("@sarvam/voice-agents-sdk/browser", () => ({
 }));
 
 const ids = { orgId: "o", workspaceId: "w", appId: "a", userId: "u" };
-const listener = () => ({ connected: vi.fn(), speech: vi.fn() });
+const listener = () => ({ connected: vi.fn(), speech: vi.fn(), found: vi.fn() });
 const newCall = { ok: true, data: { callId: "c1", startQuestion: 1, nextN: 1 } };
 const settle = () => vi.advanceTimersByTimeAsync(10);
 
@@ -105,5 +105,23 @@ describe("startVoiceCall", () => {
     const call = startVoiceCall(ids, listener());
     await settle();
     await expect(call.outcome).resolves.toBe("busy");
+  });
+
+  test("passes on the search that the ended call started", async () => {
+    const search = { runId: "r1", limited: false };
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      Response.json(String(url).endsWith("/end") ? { ok: true, data: search } : newCall),
+    );
+    const heard = listener();
+    const call = startVoiceCall(ids, heard);
+    await settle();
+    sdk.report("listening");
+    await settle();
+
+    call.end();
+    await settle();
+
+    await expect(call.outcome).resolves.toBeDefined();
+    expect(heard.found).toHaveBeenCalledWith(search);
   });
 });
