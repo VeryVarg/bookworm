@@ -1,0 +1,269 @@
+/* The card deck, in the shape Tinder uses: one tall card, the next behind it, words over
+   the bottom and round buttons underneath. The colours and type are Bookworm's. */
+:root {
+  --card-dark: #2b2418;
+  --like: #2f7d4a;
+  --stamp-yes: #8be0a6;
+  --stamp-no: #ff8a7a;
+}
+
+.deck {
+  position: relative;
+  height: clamp(19rem, 100dvh - 15rem, 36rem);
+  margin-inline: -0.75rem;
+}
+
+.deck-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--surface);
+  background: var(--card-dark);
+  border-radius: 1.5rem;
+  box-shadow: var(--lift);
+}
+
+.deck > .deck-card {
+  position: absolute;
+  inset: 0;
+}
+
+.deck-card.behind {
+  transform: translateY(0.75rem) scale(0.95);
+  filter: brightness(0.75);
+}
+
+.backdrop {
+  position: absolute;
+  inset: -2.5rem;
+  background-position: center;
+  background-size: cover;
+  filter: blur(1.5rem) brightness(0.6) saturate(1.2);
+}
+
+.card-art {
+  position: relative;
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-height: 0;
+  padding: 1.25rem 1.25rem 0.5rem;
+}
+
+.cover.full-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 0.5rem 1rem rgb(0 0 0 / 0.45));
+}
+
+.blank-cover.full-cover {
+  width: auto;
+  aspect-ratio: 2 / 3;
+  color: var(--ink);
+  filter: none;
+}
+
+.card-info {
+  position: relative;
+  padding: 1.25rem 1.25rem 1.25rem;
+  background: linear-gradient(transparent, rgb(12 10 9 / 0.8) 35%);
+}
+
+.card-info h2 {
+  margin: 0;
+  font: 400 1.875rem/1.1 var(--serif);
+  text-wrap: balance;
+}
+
+.card-author {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+}
+
+.card-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0.5rem 0 0;
+  font: italic 1.0625rem/1.35 var(--serif);
+}
+
+/* Short screens give the cover more of the card. */
+@media (max-height: 40rem) {
+  .card-info h2 {
+    font-size: 1.5rem;
+  }
+
+  .card-why {
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* Dragging */
+.book-card {
+  cursor: grab;
+  /* The drag is ours: the page must not scroll or select text under it. */
+  touch-action: none;
+  user-select: none;
+  /* Holding the cover on iPhone must not open the image menu. */
+  -webkit-touch-callout: none;
+}
+
+.book-card:active {
+  cursor: grabbing;
+}
+
+.book-card:not(:active) {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stamp {
+  position: absolute;
+  top: 1.5rem;
+  padding: 0.25rem 0.875rem;
+  font: 700 1.5rem var(--sans);
+  text-transform: uppercase;
+  background: rgb(12 10 9 / 0.55);
+  border: 4px solid currentcolor;
+  border-radius: 0.75rem;
+  pointer-events: none;
+}
+
+.stamp-left {
+  right: 1.25rem;
+  color: var(--stamp-no);
+  rotate: 14deg;
+}
+
+.stamp-right,
+.stamp-save {
+  left: 1.25rem;
+  color: var(--stamp-yes);
+  rotate: -14deg;
+}
+
+.stamp-down {
+  left: 50%;
+  color: var(--glow);
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.swipe-hint {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  padding: 0.375rem 0.875rem;
+  white-space: nowrap;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 999px;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+/* Round buttons under the card */
+.deck-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: 4rem;
+  height: 4rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--surface-edge);
+  border-radius: 50%;
+  box-shadow: var(--lift);
+  cursor: pointer;
+}
+
+.round.pass {
+  color: var(--alert);
+}
+
+.round.like {
+  color: var(--like);
+}
+
+.round.info {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
+/* The same card at the top of a book's details */
+.deck-card.hero {
+  flex: none;
+  height: 18rem;
+  margin-bottom: 1.25rem;
+}
+
+.deck-card.hero .card-art {
+  padding-bottom: 1.25rem;
+}
+
+/* First visit: the card shows each swipe once */
+.book-card.show-right {
+  animation: show-right 1300ms ease-in-out;
+}
+
+.book-card.show-left {
+  animation: show-left 1300ms ease-in-out;
+}
+
+.book-card.show-down {
+  animation: show-down 1300ms ease-in-out;
+}
+
+.round.beckon {
+  animation: beckon 650ms ease-in-out 2;
+}
+
+@keyframes show-right {
+  40%,
+  60% {
+    transform: translateX(3.5rem) rotate(3deg);
+  }
+}
+
+@keyframes show-left {
+  40%,
+  60% {
+    transform: translateX(-3.5rem) rotate(-3deg);
+  }
+}
+
+@keyframes show-down {
+  40%,
+  60% {
+    transform: translateY(2.5rem);
+  }
+}
+
+@keyframes beckon {
+  50% {
+    transform: scale(1.14);
+    background: var(--chosen);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-card.show-right,
+  .book-card.show-left,
+  .book-card.show-down,
+  .round.beckon {
+    animation: none;
+  }
+
+  .book-card:not(:active) {
+    transition: none;
+  }
+}

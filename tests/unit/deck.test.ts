@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nextCard, swipeDirection, type DeckCard } from "@/features/recommendations/deck";
+import { nextCard, swipeDirection, swipeLean, type DeckCard, upcomingCard } from "@/features/recommendations/deck";
 
 type Card = DeckCard & { id: string };
 
@@ -76,5 +76,38 @@ describe("swipeDirection", () => {
     [40, 30, null],
   ])("reads a drag of %i, %i as %s", (dx, dy, direction) => {
     expect(swipeDirection(dx, dy)).toBe(direction);
+  });
+});
+
+describe("upcomingCard", () => {
+  const genres = ["romance", "scifi"];
+  const make = (genre: string, rank: number, saved = false) => ({
+    genre,
+    rank,
+    saved,
+    notForMe: false,
+    status: "none" as const,
+  });
+
+  test("is the card that follows if the one on top is passed", () => {
+    const cards = [make("romance", 1), make("scifi", 1), make("romance", 2)];
+
+    expect(upcomingCard(cards, genres)).toBe(cards[1]);
+  });
+
+  test("is nothing behind the last card", () => {
+    expect(upcomingCard([make("romance", 1)], genres)).toBeNull();
+    expect(upcomingCard([], genres)).toBeNull();
+  });
+});
+
+describe("swipeLean", () => {
+  test.each([
+    [45, 0, "right", 0.5],
+    [-90, 10, "left", 1],
+    [5, 180, "down", 1],
+    [0, 0, "down", 0],
+  ] as const)("a drag of %i, %i leans %s by %f", (dx, dy, toward, strength) => {
+    expect(swipeLean(dx, dy)).toEqual({ toward, strength });
   });
 });

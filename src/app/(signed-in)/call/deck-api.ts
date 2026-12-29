@@ -2,7 +2,12 @@ import type { ReadingStatus } from "@/features/library/library";
 import type { Card } from "@/features/recommendations/deck";
 
 export type Books = { genres: string[]; cards: Card[] };
-export type CardChange = { saved?: boolean; notForMe?: boolean; status?: ReadingStatus };
+export type CardChange = {
+  saved?: boolean;
+  notForMe?: boolean;
+  status?: ReadingStatus;
+  note?: string;
+};
 
 const TIMEOUT_MS = 20_000;
 

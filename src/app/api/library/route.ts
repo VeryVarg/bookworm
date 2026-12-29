@@ -1,10 +1,11 @@
 import type { Db } from "mongodb";
 import { z } from "zod";
 import { recordBookEvent } from "@/features/events/events";
-import { markBook, STATUSES, type BookChange } from "@/features/library/library";
+import { libraryBooks, markBook, STATUSES, type BookChange } from "@/features/library/library";
 import { failure, ok } from "@/lib/api";
 import { ensureIndex, getDb } from "@/lib/database";
 import { readSignedIn, unexpected } from "@/lib/route";
+import { getSession } from "@/lib/session";
 
 const MAX_NOTE = 2000;
 
@@ -39,6 +40,17 @@ async function record(db: Db, userId: string, { workId: work_id, saved, notForMe
   if (saved) await recordBookEvent(db, "book_saved", userId, { work_id });
   if (notForMe) await recordBookEvent(db, "card_swiped", userId, { work_id, direction: "left" });
   if (status) await recordBookEvent(db, "status_changed", userId, { work_id, status });
+}
+
+export async function GET(): Promise<Response> {
+  const { userId } = await getSession();
+  if (!userId) return failure(401, "Sign in first");
+
+  try {
+    return ok({ books: await libraryBooks(await getDb(), userId) });
+  } catch (error) {
+    return unexpected("Listing books", error);
+  }
 }
 
 export async function POST(request: Request): Promise<Response> {

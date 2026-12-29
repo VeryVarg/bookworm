@@ -40,5 +40,5 @@ export function useSwipe(onSwipe: (swipe: Swipe) => void) {
       if (event.isPrimary) release();
     },
   };
-  return { drag, pending: swipeDirection(drag.x, drag.y), handlers };
+  return { drag, handlers };
 }

@@ -43,15 +43,31 @@ export function nextCard<T extends DeckCard>(
   return ordered.find((card) => !isSeen(card) && isWanted(card)) ?? null;
 }
 
+/** What shows behind the top card: the card that follows if this one is passed. */
+export function upcomingCard<T extends DeckCard>(
+  cards: readonly T[],
+  genres: readonly string[],
+): T | null {
+  const top = nextCard(cards, genres);
+  if (!top) return null;
+  const passed = cards.map((card) => (card === top ? { ...card, notForMe: true } : card));
+  return nextCard(passed, genres);
+}
+
 export type Swipe = "left" | "right" | "down";
 
 /** How far a card must be dragged for it to count. */
 const SWIPE_PX = 90;
 
+/** The way a drag is heading, and how close it is to counting (1 means it will). */
+export function swipeLean(dx: number, dy: number): { toward: Swipe; strength: number } {
+  const isSideways = Math.abs(dx) > Math.abs(dy);
+  const toward = isSideways ? (dx > 0 ? "right" : "left") : "down";
+  const travelled = isSideways ? Math.abs(dx) : Math.max(0, dy);
+  return { toward, strength: Math.min(1, travelled / SWIPE_PX) };
+}
+
 export function swipeDirection(dx: number, dy: number): Swipe | null {
-  if (Math.abs(dx) > Math.abs(dy)) {
-    if (Math.abs(dx) < SWIPE_PX) return null;
-    return dx > 0 ? "right" : "left";
-  }
-  return dy >= SWIPE_PX ? "down" : null;
+  const { toward, strength } = swipeLean(dx, dy);
+  return strength === 1 ? toward : null;
 }

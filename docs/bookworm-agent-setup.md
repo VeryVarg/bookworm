@@ -100,6 +100,7 @@ Leave everything else as it is. Pick any voice you like under Speakers & voice.
 ## Publish and copy the ID
 
 1. Version selector next to the agent name (for example "v1 · Draft") → **Commit agent**.
-   The call fails without a committed version.
+   The call fails without a committed version. The app calls version 1: after committing a
+   later one, set `SARVAM_APP_VERSION` to its number.
 2. The `···` menu in the top bar → **Copy agent ID**.
 3. Put it in `.env` as `SARVAM_APP_ID=...`

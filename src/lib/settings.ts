@@ -11,6 +11,8 @@ const NAMES = {
 } as const;
 
 const MIN_SECRET_LENGTH = 32;
+/** The committed version of the voice agent that calls use unless SARVAM_APP_VERSION says otherwise. */
+const DEFAULT_APP_VERSION = "1";
 
 export type AppSettings = Readonly<{
   mongoUri: string;
@@ -49,6 +51,7 @@ export function readSarvamSettings(
       orgId: env[NAMES.orgId] as string,
       workspaceId: env[NAMES.workspaceId] as string,
       appId: env[NAMES.appId] as string,
+      appVersion: env.SARVAM_APP_VERSION || DEFAULT_APP_VERSION,
     },
   };
 }

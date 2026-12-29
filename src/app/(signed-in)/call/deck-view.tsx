@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { BookStack } from "@/components/art";
+import { upcomingCard } from "@/features/recommendations/deck";
 import BookCard from "./book-card";
 import BookDetails from "./book-details";
 import type { CardChange } from "./deck-api";
 import { useDeck } from "./use-deck";
+import "./deck.css";
 
 type Props = Readonly<{ runId: string; onCallAgain: () => void }>;
 
@@ -59,6 +61,7 @@ export default function DeckView({ runId, onCallAgain }: Props) {
         <BookCard
           key={current.workId}
           card={current}
+          next={upcomingCard(books.cards, books.genres)}
           onPass={act({ notForMe: true })}
           onOpen={() => setOpenId(current.workId)}
           onRead={onRead}

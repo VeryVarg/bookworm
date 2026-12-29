@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { POST as MARK } from "@/app/api/library/route";
+import { GET as LIST, POST as MARK } from "@/app/api/library/route";
 import { GET as CARDS } from "@/app/api/recommendations/route";
 import { closeDb, getDb } from "@/lib/database";
 
@@ -14,6 +14,7 @@ const collection = async (name: string) => (await getDb()).collection(name);
 
 const cards = async (runId: string) =>
   CARDS(new Request(`http://localhost/api/recommendations?runId=${runId}`));
+const library = () => LIST();
 const mark = (body: unknown) =>
   MARK(
     new Request("http://localhost/api/library", {
@@ -181,6 +182,31 @@ describe.skipIf(!process.env.MONGODB_URI)("book routes", () => {
       ["status_changed", "started"],
       ["status_changed", "finished"],
     ]);
+  });
+
+  test("lists the reader's books by shelf, newest change first, with their notes", async () => {
+    await search();
+    await mark({ workId: "R1", saved: true });
+    await mark({ workId: "F1", notForMe: true });
+    await mark({ workId: "F2", status: "finished" });
+    await mark({ workId: "R1", note: "For the beach" });
+
+    const { data } = await (await library()).json();
+
+    expect(data.books).toEqual([
+      { workId: "R1", title: "Title R1", author: "Ann Writer", coverId: 7, shelf: "saved", note: "For the beach" },
+      { workId: "F2", title: "Title F2", author: "Ann Writer", coverId: 7, shelf: "finished", note: "" },
+    ]);
+  });
+
+  test("shows a reader only their own books, and only when signed in", async () => {
+    await search();
+    await mark({ workId: "R1", saved: true });
+
+    userId = "reader-2";
+    await expect((await library()).json()).resolves.toMatchObject({ data: { books: [] } });
+    userId = undefined;
+    expect((await library()).status).toBe(401);
   });
 
   test("refuses a change it does not understand", async () => {

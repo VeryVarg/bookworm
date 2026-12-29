@@ -95,7 +95,7 @@ Also out: buying books, social features, typing answers during the call.
 - If there are none: "No reader opinions found".
 
 **US6. As a user, I track my books.**
-- My books lists Saved, Started, Finished and Dropped.
+- My books lists Saved, Started, Finished and Dropped. A book is on one list: how far the reader got, or Saved if only hearted.
 - I can change a book's status and write a private note.
 
 **US7. As a returning user, I see my last books again, so I don't have to call twice.**
@@ -180,13 +180,15 @@ S1 Welcome -> S2 Call -> S3 Searching -> S5 Cards -> S6 Details
 | S1 Welcome | Three steps, one per screen: opening line, email, then policy text with one checkbox for age (18 or older) and consent | Find my book, Continue, Back | Continue disabled until the email is valid, then until the box is ticked |
 | S2 Call | Bookworm, state (connecting, listening, speaking), time left | Call, Mute, End | Mic blocked: say how to allow it. All lines busy: "Bookworm is busy, try again in a minute" |
 | S3 Searching | One progress bar, no genre names | Wait | A failed genre is tried once more by itself. Nothing found: "I couldn't find a strong match" and "Call again" |
-| S5 Cards | One book card at a time: cover, title, author, "why this fits you" line | Swipes, and buttons for Not for me, Details, Save | After the last card: "That's all for now" and "Call again" |
+| S5 Cards | One tall card at a time, the next one behind it: whole cover on a blurred copy of itself; title, author and "why this fits you" line over the bottom | Swipes (the card shows Details, Not for me or Already read as it is dragged), and round buttons for Not for me, Details, Save | After the last card: "That's all for now" and "Call again" |
 | S6 Details | Cover, title, author, pages, why line, up to 3 pros, up to 3 cons, "we try to filter what you avoid, but cannot guarantee it" | Save, Already read, Back | No opinions: "No reader opinions found" |
 | S7 My books | Saved, Started, Finished, Dropped lists | Change status, write a private note | "Nothing here yet" |
 
 **Design language (decided 2026-12-29):** follow the Wavelength screenshots in `Wavelength/` for every UI and UX choice: cream background, large serif headings with one italic word, one question per screen, a tall black button at the bottom, pill tabs at the top, and a glowing assistant (ours is amber with reading glasses). Do not use Wavelength's artwork or mascot.
 
-**Gestures on S5:** right = open details. Left = not for me. Down = already read (saved as finished). Heart button = save, and it is the only thing that counts as loving a book. The first time, a short animation shows all four.
+**Card shape (decided 2026-12-30):** follows Tinder's swipe card (Bumble announced it is dropping swipes), in Bookworm's own colours and type. Right swipe still opens details, which differs from Tinder, where it means like.
+
+**Gestures on S5:** right = open details. Left = not for me. Down = already read (saved as finished). Heart button = save, and it is the only thing that counts as loving a book. The first time on a phone, a short animation shows all four.
 
 **Returning user:** chooses "New call" or "See last books" (shown when an earlier search has results). Saved books still show in My books.
 
@@ -724,7 +726,7 @@ SESSION_SECRET=
 CONTACT_EMAIL=          # not used by the app
 ```
 
-**Before building, the product owner:** creates the Bookworm agent in the Sarvam dashboard with the settings in section 4, commits a version of it, sets retention to 1 day before the first call (Settings, Workspace, Data policy; organisation Owner only; data is otherwise kept forever), creates the voice agent key (Settings, API Key), and fills `SARVAM_VOICE_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`. `SESSION_SECRET` is a long random string.
+**Before building, the product owner:** creates the Bookworm agent in the Sarvam dashboard with the settings in section 4, commits a version of it (calls ask for version 1; `SARVAM_APP_VERSION` changes that, because Sarvam refused calls that named no version on 2026-12-30), sets retention to 1 day before the first call (Settings, Workspace, Data policy; organisation Owner only; data is otherwise kept forever), creates the voice agent key (Settings, API Key), and fills `SARVAM_VOICE_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`. `SESSION_SECRET` is a long random string.
 
 The same values go into Vercel's environment settings. The server checks that all are present when it starts.
 

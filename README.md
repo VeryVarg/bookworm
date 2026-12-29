@@ -1,11 +1,60 @@
 # Bookworm
 
-A voice-first book recommendation app. The product spec is [docs/PRD.md](docs/PRD.md).
+## Tell it your mood. Get a book you'll finish.
 
-Built so far: welcome and sign-in, the voice call, transcript saving and signal extraction.
-Not built yet: book research and recommendation cards.
+You know this one. Five stars, gorgeous cover, full price. Then the bookmark stops at page 40 and never moves again.
 
-## Run locally
+The stars were honest. They came from people who aren't you. A rating has no idea that you're tired, that you read in bed, or that one more bleak ending will finish you off.
+
+**So Bookworm asks.** You talk, it listens, and it hands you books one card at a time, each with why it picked it. Open one to see what other readers complained about.
+
+## Talk. Wait a minute. Swipe.
+
+| | What you do | What you get |
+|---|---|---|
+| **1. Talk** | Tap once and answer out loud. No forms, no star ratings. | Four short questions about what you're in the mood for, what you loved and what you put down |
+| **2. Wait** | Put the kettle on. | Books matched to your answers, each one checked to exist in English |
+| **3. Swipe** | Judge one book at a time. | A shortlist that is yours |
+
+## Read the complaints before you pay
+
+Open any book to see up to three things readers liked and up to three they didn't.
+
+"Slow first hundred pages" is far cheaper to learn before you buy than in chapter four.
+
+## A deck that follows your heart
+
+| Your move | What happens |
+|---|---|
+| **Swipe right**, or tap ⓘ | The book opens: pages, praise, complaints |
+| **Swipe left**, or tap ✕ | Gone, and left out of your next search |
+| **Swipe down** | "Already read it." Noted |
+| **Tap the heart** | Saved, and the deck leans your way |
+
+The first three cards come from three different directions. Heart one, and the cards that follow come from there. Heart two, and they take turns.
+
+## A shelf that remembers
+
+**Saved. Started. Finished. Dropped.** Move a book as you go and leave yourself a private note: *borrow this one first*.
+
+Anything you've saved, passed on or read stays out of your next search. You won't be sold the same book twice.
+
+## What it won't pretend
+
+- It tries to keep out what you can't stand, and tells you it can't guarantee it.
+- When it finds no reader opinions on a book, it says so.
+
+## Where it is today
+
+Early testing with a small group. It runs in your phone's browser, so there's nothing to install. For readers 18 and over.
+
+---
+
+## For developers
+
+Next.js, React and TypeScript on Vercel. MongoDB Atlas for storage, Sarvam for the voice call and language model, OpenAI for web research and Open Library for book data. Design notes are in [docs/](docs/).
+
+### Run locally
 
 ```bash
 npm ci
@@ -15,14 +64,14 @@ npm run dev
 
 `npm test` runs the tests. The database tests are skipped without `MONGODB_URI`.
 
-## Deploy to Vercel
+### Deploy to Vercel
 
 1. In Vercel, choose **Add New > Project** and import this repository. Keep the detected Next.js settings.
-2. Before deploying, add every variable from [.env.example](.env.example) under **Environment Variables**. Book search needs `OPENAI_API_KEY`; set a monthly spend limit on that key in your OpenAI account.
+2. Before deploying, add the variables from [.env.example](.env.example) under **Environment Variables**. Book search needs `OPENAI_API_KEY`; set a monthly spend limit on that key in your OpenAI account.
 3. In MongoDB Atlas, open **Network Access** and allow Vercel to connect. Vercel's addresses change, so on the free plan this means `0.0.0.0/0`; use a long random database password.
-4. In the Sarvam dashboard, press **Commit agent**. Without a committed version, calls fail. Setup: [docs/bookworm-agent-setup.md](docs/bookworm-agent-setup.md).
+4. In the Sarvam dashboard, press **Commit agent**. Calls use committed version 1; set `SARVAM_APP_VERSION` to use a later one. Setup: [docs/bookworm-agent-setup.md](docs/bookworm-agent-setup.md).
 5. Deploy, then open the site on your phone and make one call.
 
 For faster replies, set **Settings > Functions > Region** to the region nearest your database.
 
-**Anyone with the link can sign up and start a paid voice call.** Share it only with people you trust.
+**Anyone with the link can sign up and start a paid voice call, and sign-in does not check that an email is yours.** Both are accepted for the test phase (see [docs/PRD.md](docs/PRD.md)). Share the link only with people you trust.

@@ -2,7 +2,7 @@
 
 import { Icon } from "@/components/art";
 import type { Card } from "@/features/recommendations/deck";
-import BookCover from "./book-cover";
+import CardFace from "./card-face";
 
 type Props = Readonly<{
   card: Card;
@@ -28,7 +28,9 @@ export default function BookDetails({ card, onBack, onRead, onSave }: Props) {
 
   return (
     <article className="details">
-      <BookCover card={card} isSmall />
+      <div className="deck-card hero">
+        <CardFace card={card} />
+      </div>
       <h2>{card.title}</h2>
       <p className="author">
         {card.author}
