@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --dir tests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@sarvam/voice-agents-sdk": "^0.0.42",

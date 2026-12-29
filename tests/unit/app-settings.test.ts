@@ -1,5 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { readAppSettings } from "@/lib/settings";
+import { getSession } from "@/lib/session";
+
+const { cookies } = vi.hoisted(() => ({ cookies: vi.fn(async () => ({ get() {}, set() {} })) }));
+vi.mock("next/headers", () => ({ cookies }));
 
 const env = {
   MONGODB_URI: "mongodb://localhost",
@@ -28,4 +32,14 @@ describe("readAppSettings", () => {
     const result = readAppSettings({ ...env, SESSION_SECRET: "short" });
     expect(result).toEqual({ ok: false, missing: ["SESSION_SECRET"] });
   });
+});
+
+// Reading cookies first is what tells the build not to prepare a signed-in page in advance.
+test("reads the cookies before it complains about a missing secret", async () => {
+  vi.stubEnv("SESSION_SECRET", "");
+
+  await expect(getSession()).rejects.toThrow("SESSION_SECRET is not set");
+
+  expect(cookies).toHaveBeenCalled();
+  vi.unstubAllEnvs();
 });

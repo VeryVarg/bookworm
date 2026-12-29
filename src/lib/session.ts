@@ -14,10 +14,12 @@ export async function requireUserId(): Promise<string> {
 }
 
 export async function getSession() {
+  // Read first: it tells the build that this page needs a real request.
+  const cookieStore = await cookies();
   const password = process.env.SESSION_SECRET;
   if (!password) throw new Error("SESSION_SECRET is not set");
 
-  return getIronSession<SessionData>(await cookies(), {
+  return getIronSession<SessionData>(cookieStore, {
     cookieName: COOKIE_NAME,
     password,
     cookieOptions: {
