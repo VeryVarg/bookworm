@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/art";
 import Orb from "@/components/orb";
+import { keepAwake } from "./keep-awake";
 import { runSearch, type GenreProgress, type SearchStatus } from "./search-loop";
 
 function useSearch(runId: string) {
@@ -29,6 +30,10 @@ function useSearch(runId: string) {
     });
     return () => void (left = true);
   }, [runId, attempt]);
+
+  // A search takes minutes and nobody touches the screen, so the phone would lock itself,
+  // and the phone is what starts each step.
+  useEffect(() => (outcome === "searching" ? keepAwake() : undefined), [outcome]);
 
   const retry = () => {
     setOutcome("searching");

@@ -1,5 +1,5 @@
 /** Confirms a book is real and has an English edition, and gets its cover and length. */
-import { titleKey } from "./filter";
+import { plainTitle, titleKey } from "./filter";
 
 const SEARCH_URL = "https://openlibrary.org/search.json";
 const FIELDS =
@@ -51,7 +51,7 @@ function match(doc: Doc, title: string, author: string): Work | null {
 /** Null when Open Library does not know the book. Throws when it cannot be asked. */
 export async function findWork(title: string, author: string): Promise<Work | null> {
   const query = new URLSearchParams({
-    q: `${titleKey(title)} ${surname(author)}`,
+    q: `${plainTitle(title)} ${surname(author)}`,
     limit: "3",
     lang: "en",
     fields: FIELDS,

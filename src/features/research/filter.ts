@@ -3,13 +3,16 @@ import type { Avoid } from "./brief";
 /** At most this many books per genre are researched (PRD C2). */
 export const MAX_PER_GENRE = 8;
 
-/** A title without its subtitle, case or punctuation, for comparing. */
-export const titleKey = (title: string) =>
+/** A title without its subtitle, case or punctuation: what is searched for. */
+export const plainTitle = (title: string) =>
   title
     .split(/[:(]| - /)[0]
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+
+/** For telling whether two titles name one book: a leading article does not count. */
+export const titleKey = (title: string) => plainTitle(title).replace(/^(the|a|an) (?=\S)/, "");
 
 /** One entry per book, those proposed by more agents first. */
 export function mergeCandidates<T extends { ol_work_id: string; agent: string }>(

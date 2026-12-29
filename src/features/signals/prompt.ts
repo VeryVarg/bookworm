@@ -45,7 +45,13 @@ Answer with one line of JSON and nothing else. Example, for the reply
 {"field":"time_budget","facet":"book_length","value":"short","user_said":"short","strength":"soft"},
 {"field":"format_context","facet":"situation","value":"commute","user_said":"train ride","strength":"soft"}],
 "answer_state":"answered","language":"en"}
-(No format: they did not say print, ebook or audio. No minutes: a train ride is not a number.)`;
+(No format: they did not say print, ebook or audio. No minutes: a train ride is not a number.)
+
+Strength is about the words around the thing, not the thing. Example, for the reply
+"No gore, and ideally less romance." the two records are:
+{"field":"avoid","facet":"content","value":"violence_gore","user_said":"No gore","strength":"hard"}
+{"field":"avoid","facet":"genre","value":"romance","user_said":"less romance","strength":"soft"}
+"nahi", "no" and "never" about the thing itself are absolute. "too much" and "zyada" ask for less, so they are "soft".`;
 
 export function buildMessages(input: {
   botLine: string;

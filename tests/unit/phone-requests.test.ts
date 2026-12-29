@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createCall, endCall, postLine, saveInteraction } from "@/app/(signed-in)/call/call-api";
-import { fetchCards, saveMark } from "@/app/(signed-in)/call/deck-api";
+import { fetchCards, fetchLibrary, saveMark } from "@/app/(signed-in)/call/deck-api";
 
 /** Each request takes the next answer in the list; an Error stands for a broken connection. */
 function answers(...replies: (Response | Error)[]) {
@@ -92,5 +92,49 @@ describe("cards", () => {
       workId: "W1",
       saved: true,
     });
+  });
+});
+
+/** Saves stay on their way until told to land; reading the list answers at once. */
+function slowSaves() {
+  const sent: string[] = [];
+  let land = (_: Response) => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((_, init) => {
+      sent.push(init?.method ?? "GET");
+      if (init?.method !== "POST") return Promise.resolve(good({ books: [] }));
+      return new Promise<Response>((resolve) => (land = resolve));
+    }),
+  );
+  return { sent, land: (reply: Response) => land(reply) };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("opening My books", () => {
+  test("waits for a save that is still on its way", async () => {
+    const network = slowSaves();
+
+    const save = saveMark("W1", { saved: true });
+    const list = fetchLibrary();
+    await settle();
+    expect(network.sent).toEqual(["POST"]);
+
+    network.land(good({}));
+    expect(await list).toEqual([]);
+    expect(network.sent).toEqual(["POST", "GET"]);
+    expect(await save).toBe(true);
+  });
+
+  test("still loads when that save fails", async () => {
+    const network = slowSaves();
+
+    const save = saveMark("W1", { saved: true });
+    const list = fetchLibrary();
+    network.land(bad());
+
+    expect(await list).toEqual([]);
+    expect(await save).toBe(false);
   });
 });

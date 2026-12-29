@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { findCandidates, reviewBook } from "@/features/research/agents";
 import { buildAvoid, buildBrief, neverShow } from "@/features/research/brief";
-import { mergeCandidates, removeAvoided } from "@/features/research/filter";
+import { mergeCandidates, removeAvoided, titleKey } from "@/features/research/filter";
 import { findWork } from "@/features/research/open-library";
 import { planSearch, rankBooks } from "@/features/research/orchestrator";
 import type { Signal } from "@/features/signals/types";
@@ -345,5 +345,14 @@ describe("orchestrator", () => {
       { ol_work_id: "b", rank: 1, why_line: "You asked for it" },
       { ol_work_id: "a", rank: 2, why_line: "Short" },
     ]);
+  });
+});
+
+describe("comparing titles", () => {
+  test("a leading article does not make it a different book", () => {
+    expect(titleKey("The Alchemist")).toBe(titleKey("Alchemist"));
+    expect(titleKey("A Little Life: A Novel")).toBe("little life");
+    expect(titleKey("An Echo in the Bone")).toBe("echo in the bone");
+    expect(titleKey("The")).toBe("the");
   });
 });

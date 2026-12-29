@@ -16,9 +16,12 @@ const flatten = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim()
 const allowedFor = (field: string, facet: string) =>
   Object.hasOwn(FIELDS[field], facet) ? FIELDS[field][facet] : undefined;
 
-/** The model sometimes files a facet under the wrong field. Only an unambiguous one is moved. */
+/**
+ * The model sometimes files a facet under the wrong field. Only an unambiguous one is moved,
+ * and never out of "avoid": that would turn "never show me" into something the reader wants.
+ */
 function rehome(signal: Signal): Signal {
-  if (allowedFor(signal.field, signal.facet)) return signal;
+  if (signal.field === "avoid" || allowedFor(signal.field, signal.facet)) return signal;
   const homes = Object.keys(FIELDS).filter((field) => allowedFor(field, signal.facet));
   return homes.length === 1 ? { ...signal, field: homes[0] } : signal;
 }

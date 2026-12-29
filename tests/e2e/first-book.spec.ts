@@ -126,3 +126,35 @@ test("a new reader goes from the welcome screen to a saved book", async ({ page 
   expect(marks.find((mark) => mark.ol_work_id === "E2E-F1")?.saved).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("the search screen keeps the phone awake", async ({ page }) => {
+  await page.addInitScript(() => {
+    const counts = { taken: 0, released: 0 };
+    Object.assign(window, { screenLocks: counts });
+    Object.defineProperty(navigator, "wakeLock", {
+      value: {
+        request: async () => {
+          counts.taken += 1;
+          return { release: async () => void (counts.released += 1) };
+        },
+      },
+    });
+  });
+  const locks = () => page.evaluate(() => Reflect.get(window, "screenLocks"));
+
+  await signUp(page, "e2e-waiting@example.com");
+  const data = { searchReady: true, runId: "0".repeat(24), limited: false };
+  await page.route("**/api/calls", (route) => route.fulfill({ json: { ok: true, data } }));
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  // The search step stays open until the test lets it end with nothing found.
+  await page.route("**/api/research/**", async (route) => {
+    if (route.request().method() === "POST") await answered;
+    await route.fulfill({ json: { ok: true, data: { genres: [], done: true } } });
+  });
+  await page.getByRole("button", { name: /talk/i }).click();
+
+  await expect.poll(locks).toEqual({ taken: 1, released: 0 });
+  answer();
+  await expect.poll(locks).toEqual({ taken: 1, released: 1 });
+});

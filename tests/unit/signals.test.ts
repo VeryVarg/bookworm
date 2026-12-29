@@ -68,6 +68,12 @@ describe("cleanSignals", () => {
 });
 
 describe("mergeSignals", () => {
+  test("the prompt says asking for less is soft, whatever words come first", () => {
+    const [system] = buildMessages({ botLine: "Anything to avoid?", reply: "x", soFar: [] });
+
+    expect(system.content).toMatch(/"too much" and "zyada".*"soft"/);
+  });
+
   test("lets the later line win for the same field, facet and value", () => {
     const merged = mergeSignals([
       { ...signal({}), strength: "soft" as const, question: 1, turn: 2 },
@@ -112,4 +118,36 @@ test("does not fail on a facet that is a built-in object name", () => {
   const raw = [{ field: "avoid", facet: "constructor", value: "x", user_said: "horror" }];
 
   expect(cleanSignals(raw, "no horror")).toMatchObject([{ field: "avoid", facet: "other" }]);
+});
+
+describe("the signal prompt", () => {
+  // With only soft examples the model read half of all firm avoids as soft (measured 2026-12-30).
+  test("shows the model a firm avoid as well as a soft one", () => {
+    const [system] = buildMessages({ botLine: "?", reply: "No gore.", soFar: [] });
+
+    expect(system.content).toMatch(/"field":"avoid"[^}]*"strength":"hard"/);
+    expect(system.content).toMatch(/"field":"avoid"[^}]*"strength":"soft"/);
+  });
+});
+
+describe("an avoid filed under a facet it does not have", () => {
+  test("stays an avoid, and never becomes something the reader wants", () => {
+    const reply = "no war, no slow books, no audiobooks";
+    const avoid = (facet: string, value: string, user_said: string) => ({
+      field: "avoid",
+      facet,
+      value,
+      user_said,
+      strength: "hard",
+    });
+    const raw = [
+      avoid("topic", "war", "no war"),
+      avoid("pace", "slow", "no slow books"),
+      avoid("format", "audiobook", "no audiobooks"),
+    ];
+
+    const kept = cleanSignals(raw, reply).map((s) => `${s.field}/${s.facet}=${s.value}`);
+
+    expect(kept).toEqual(["avoid/other=war", "avoid/other=slow", "avoid/other=audiobook"]);
+  });
 });

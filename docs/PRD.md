@@ -278,7 +278,7 @@ Sarvam's voice agent runs listening, thinking and speaking as one service. No ph
 2. One spoken fact goes into one field. Check in this order: "never want it" -> `avoid`; a book they stopped -> `dropped_item` or `drop_reason`; something they enjoyed -> `liked_item` or `why_tags`; time -> `time_budget`; place or device -> `format_context`; a wish for the next book -> `want_now`.
 3. Values come from the lists. Only titles and topics are free text.
 4. A value that fits no list is saved with facet `other`. Code never matches on it; the ranker still enforces a firm avoid of this kind. Review these weekly.
-5. `strength` is `hard` only for absolute words ("no", "never", "not at all"). Otherwise `soft`. Never guess a missing value.
+5. `strength` is `hard` only for absolute words ("no", "never", "not at all", "nahi") about the thing itself. Asking for less ("too much", "zyada") is `soft`, and so is everything else. Never guess a missing value. The prompt carries an example of a hard and a soft avoid: with only soft examples, the model read half of all firm avoids as soft (2026-12-30). Known miss: it can still read "zyada violence nahi chahiye" as hard.
 6. If two records have the same field, facet and value, the later turn wins.
 
 ### 5.3 Fields

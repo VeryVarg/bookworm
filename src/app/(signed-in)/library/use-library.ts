@@ -1,16 +1,6 @@
 import { useEffect, useState } from "react";
 import { changeFor, type LibraryBook, type Shelf } from "@/features/library/shelves";
-import { saveMark } from "../call/deck-api";
-
-async function fetchLibrary(): Promise<LibraryBook[] | null> {
-  try {
-    const response = await fetch("/api/library", { signal: AbortSignal.timeout(20_000) });
-    const reply = await response.json();
-    return reply.ok ? reply.data.books : null;
-  } catch {
-    return null;
-  }
-}
+import { fetchLibrary, saveMark } from "../call/deck-api";
 
 export function useLibrary() {
   const [books, setBooks] = useState<LibraryBook[] | null>(null);
