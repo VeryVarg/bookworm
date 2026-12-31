@@ -79,6 +79,24 @@ async function swipeLeft(page: Page) {
   await page.mouse.up();
 }
 
+/** The steps counted for one reader, including those before sign-in, one line each. */
+async function journey(userId: string) {
+  const events = database().collection("events");
+  const signedIn = await events.findOne({ name: "signed_in", user_id: userId });
+  const visitor = signedIn?.data.visitor_id;
+  const found = await events
+    .find({ $or: [{ user_id: userId }, { "data.visitor_id": visitor }] })
+    .toArray();
+  return found
+    .filter(({ name }) => /^(email_|signed_in|card_(shown|action)|details_|call_not)/.test(name))
+    .map(({ name, data }) =>
+      [name, data.action, data.via, data.position, data.reason, data.work_id]
+        .filter((part) => part !== undefined)
+        .join(" "),
+    )
+    .sort();
+}
+
 test.beforeAll(async () => {
   await client.connect();
   await database().dropDatabase();
@@ -119,6 +137,21 @@ test("a new reader goes from the welcome screen to a saved book", async ({ page 
   await expect(page.getByText("Readers liked")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(card).toHaveText("The Second Fantasy");
+
+  const userId = String(user?._id);
+  await expect.poll(() => journey(userId)).toEqual([
+    "card_action details button E2E-F2",
+    "card_action not_for_me swipe E2E-R1",
+    "card_action save button E2E-F1",
+    "card_shown 1 E2E-R1",
+    "card_shown 2 E2E-F1",
+    "card_shown 3 E2E-F2",
+    "details_action back E2E-F2",
+    "email_entered",
+    "email_screen_shown",
+    "email_typing_started",
+    "signed_in",
+  ]);
 
   await page.getByRole("link", { name: "My books" }).click();
   // By role, because a book with no cover also writes its title on the thumbnail.
@@ -270,4 +303,20 @@ test("a reload that fails can be tried again, even after a swipe", async ({ page
   await page.unroute("**/api/recommendations**");
   await again.click();
   await expect(card).toHaveText("The Fantasy Pick");
+});
+
+test("a blocked microphone is counted", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+  });
+  await signUp(page, "e2e-no-mic@example.com");
+  const user = await database().collection("users").findOne({ email: "e2e-no-mic@example.com" });
+
+  await page.getByRole("button", { name: /talk/i }).click();
+
+  await expect(page.getByRole("alert").filter({ hasText: "hear you" })).toBeVisible();
+  await expect
+    .poll(async () => (await journey(String(user?._id))).filter((line) => line.startsWith("call_")))
+    .toEqual(["call_not_started mic_blocked"]);
 });

@@ -23,6 +23,9 @@ export type Card = DeckCard &
 
 const isSeen = (card: DeckCard) => card.saved || card.notForMe || card.status !== "none";
 
+/** Which book of the search the reader has got to: 1 is the first. */
+export const cardPosition = (cards: readonly DeckCard[]) => cards.filter(isSeen).length + 1;
+
 /**
  * First the best book of each genre. After those, only the genres with a hearted
  * book, mixed; while none is hearted, all of them in turn.

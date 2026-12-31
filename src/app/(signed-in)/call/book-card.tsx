@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Icon, type IconName } from "@/components/art";
+import type { Via } from "@/features/events/tracked-event";
 import { swipeLean, type Card, type Swipe } from "@/features/recommendations/deck";
 import CardFace from "./card-face";
 import { useSwipe } from "./use-swipe";
@@ -59,22 +60,26 @@ const Action = ({ label, icon, tone, isShown, onClick }: ActionProps) => (
 type Props = Readonly<{
   card: Card;
   next: Card | null;
-  onPass: () => void;
-  onOpen: () => void;
-  onRead: () => void;
-  onSave: () => void;
+  onPass: (via: Via) => void;
+  onOpen: (via: Via) => void;
+  onRead: (via: Via) => void;
+  onSave: (via: Via) => void;
 }>;
 
 export default function BookCard({ card, next, onPass, onOpen, onRead, onSave }: Props) {
   const { exit, leave } = useExit();
-  const pass = () => leave("left", onPass);
-  const read = () => leave("down", onRead);
-  const save = () => leave("save", onSave);
+  const pass = (via: Via) => leave("left", () => onPass(via));
+  const read = (via: Via) => leave("down", () => onRead(via));
+  const save = (via: Via) => leave("save", () => onSave(via));
   // A card already flying off is decided: its details no longer open.
-  const open = () => {
-    if (!exit) onOpen();
+  const open = (via: Via) => {
+    if (!exit) onOpen(via);
   };
-  const bySwipe: Record<Swipe, () => void> = { left: pass, right: open, down: read };
+  const bySwipe: Record<Swipe, () => void> = {
+    left: () => pass("swipe"),
+    right: () => open("swipe"),
+    down: () => read("swipe"),
+  };
   const { drag, handlers } = useSwipe((swipe) => bySwipe[swipe]());
   const hint = useSwipeHint();
 
@@ -114,14 +119,14 @@ export default function BookCard({ card, next, onPass, onOpen, onRead, onSave }:
         </article>
       </div>
       <div className="deck-actions">
-        <Action label="Not for me" icon="close" tone="pass" onClick={pass} />
-        <Action label="Details" icon="info" tone="info" onClick={open} />
+        <Action label="Not for me" icon="close" tone="pass" onClick={() => pass("button")} />
+        <Action label="Details" icon="info" tone="info" onClick={() => open("button")} />
         <Action
           label="Save"
           icon="heart"
           tone="like"
           isShown={hint.step?.move === "save"}
-          onClick={save}
+          onClick={() => save("button")}
         />
       </div>
     </>

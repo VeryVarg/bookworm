@@ -7,6 +7,7 @@ import {
   type DeckCard,
   upcomingCard,
   keepShown,
+  cardPosition,
 } from "@/features/recommendations/deck";
 
 type Card = DeckCard & { id: string };
@@ -161,5 +162,20 @@ describe("while books are still arriving", () => {
     const moved = { ...make("romance", 1), workId: "scifi2" };
 
     expect(keepShown([moved], shown)).toEqual(shown);
+  });
+});
+
+describe("the card's place in the search", () => {
+  test("is one more than the cards already saved, passed or read", () => {
+    const cards = shelf();
+    const marked = [
+      { ...cards[0]!, saved: true },
+      { ...cards[1]!, notForMe: true },
+      { ...cards[2]!, status: "finished" as const },
+      ...cards.slice(3),
+    ];
+
+    expect(cardPosition(cards)).toBe(1);
+    expect(cardPosition(marked)).toBe(4);
   });
 });

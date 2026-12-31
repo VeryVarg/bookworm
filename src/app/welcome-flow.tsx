@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { isValidEmail } from "@/features/auth/sign-in-input";
+import { trackStep } from "@/features/events/track";
 import { ConsentStep, EmailStep, LandingStep } from "./welcome-steps";
 
 const NETWORK_ERROR = "Could not reach Bookworm. Check your internet and try again.";
@@ -40,19 +41,35 @@ export default function WelcomeFlow({ policy }: Readonly<{ policy: string }>) {
       setIsSending(false);
       return;
     }
+    trackStep("signed_in");
     router.replace("/call");
   }
 
-  if (step === "landing") return <LandingStep onStart={() => setStep("email")} />;
+  function start() {
+    trackStep("email_screen_shown");
+    setStep("email");
+  }
+
+  function type(value: string) {
+    if (value) trackStep("email_typing_started");
+    setEmail(value);
+  }
+
+  function enterEmail() {
+    trackStep("email_entered");
+    setStep("consent");
+  }
+
+  if (step === "landing") return <LandingStep onStart={start} />;
 
   if (step === "email") {
     return (
       <EmailStep
         email={email}
         isValid={isValidEmail(email)}
-        onChange={setEmail}
+        onChange={type}
         onBack={() => setStep("landing")}
-        onContinue={() => setStep("consent")}
+        onContinue={enterEmail}
       />
     );
   }

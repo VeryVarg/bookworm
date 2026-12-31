@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { track } from "@/features/events/track";
 import type { Search } from "./call-api";
 import { closeMicrophone, openMicrophone } from "./microphone";
 import { startVoiceCall, type CallIds, type Outcome } from "./voice-session";
@@ -61,11 +62,19 @@ export function useCall(ids: CallIds) {
       const mic = await openMicrophone();
       // The user may have left while the browser was asking about the mic.
       if (isGone.current) return mic ? closeMicrophone(mic) : undefined;
-      if (!mic) return setPhase("mic_blocked");
+      if (!mic) {
+        track({ name: "call_not_started", reason: "mic_blocked" });
+        return setPhase("mic_blocked");
+      }
       setPhase("live");
       call.current = startVoiceCall(ids, mic, { ...clock, found: setSearch });
-      setPhase(await call.current.outcome);
+      const outcome = await call.current.outcome;
+      if (outcome === "busy" || outcome === "failed") {
+        track({ name: "call_not_started", reason: outcome });
+      }
+      setPhase(outcome);
     } catch {
+      track({ name: "call_not_started", reason: "failed" });
       setPhase("failed");
     } finally {
       isStarting.current = false;
